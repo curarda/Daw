@@ -31,6 +31,19 @@ I wanted to hear how my own singing would sit over chords, and to get a chord pr
 11. **Punch-in:** re-record only the bars you pick while the backing music, metronome and the old vocal play before the region; the new take is spliced into just that range (sample-aligned, same AudioContext) and the old and new takes are kept so you can switch between them. A live pitch meter (note name and cents) shows while you sing.
 12. **Export:** MIDI (vocal, piano / guitar, bass, drums), chord sheet (.txt), corrected vocal WAV, vocal + piano / guitar / bass (+ drums) mix WAV, and a project JSON file.
 
+## Akor Öneri — next chord and full progression recommender
+
+`akor-oneri.html` (build: `node build.mjs`, source in `src/rec/`) is a separate, much simpler page next to the Mini DAW. It is not a DAW: it learns your taste from the songs you add and suggests the next chord and whole progressions. The Mini DAW (`index.html`) is unchanged and linked from the top bar.
+
+- **Next chord:** pick a chord (or type your own) and the list shows what usually follows, with a percentage, the Roman numeral and the reason (🎧 "in 3 of your songs: …", 📚 theory, 🎨 borrowed colour, ✨ surprise). With a chord already after the slot, suggestions also fit the chord that follows.
+- **Full progressions:** **✨ Öner** builds candidates of the chosen length that match your taste (Çok tanıdık / Tanıdık / Taze / Sürpriz) and close the loop. The **Macera** slider trades familiarity for variety. Lock (🔒) chords you want to keep; the rest is completed. **Kullan** puts a candidate on the timeline, 👍 adds it to your library, 👎 makes similar moves less likely.
+- **Taste library (Kütüphane):** add songs as a chord chart (`| Am | F | C | G |`, or `Am F C G`), a .txt, a .mid, a finished mix (.wav / .mp3) or a Mini DAW project (.json). Key and tempo are found automatically, and chords are stored relative to the key, so the same pattern in any key counts. Star ratings (1★ or "eğitimde kullan" off = not used), a taste profile (favourite moves, openings, typical chord length and a matching rhythm) and a JSON backup are included. With an empty library the suggestions come from common pop / rock / jazz patterns and theory.
+- **Feel settings:** key and mode, time signature (4/4, 3/4, 2/4, 5/4, 6/8, 7/8, 9/8, 12/8), BPM, length in bars.
+- **Chord hit rhythm (19 patterns):** Per Bar, Pushed, Push Pairs, 16th Push, Every 2 Bars, 2 Bars Pushed, Two per Bar, Double Push, Four per Bar, Long-Short-Short, Short-Short-Long, Three + One, Open then Busy, Slow to Fast, Turnaround, Tresillo, Charleston, Habanera, Stabs. Each hit can be dragged on a **1/32** grid (also 1/16, 1/8, 1/4): move it, pull its right edge to change the length, double-click to add a hit, right-click or Delete to remove one, arrow keys nudge by one grid step. **Ritmi sıfırla** returns to the pattern.
+- **Play and export:** ▶ plays with a click option and looping; MIDI export (chords + root bass, hit positions exact) and a chord chart (.txt) you can paste back into the library. Everything is saved in the browser (`localStorage`); Ctrl+Z / Ctrl+Shift+Z undo and redo.
+
+Tests: `node tests/rec-rhythm.test.mjs`, `node tests/rec-model.test.mjs` and `node tests/rec-ui.test.mjs` (no Tone.js needed).
+
 ## Run locally
 
 Open `index.html` in a browser. To rebuild it from `src/` after editing:

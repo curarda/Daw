@@ -171,6 +171,19 @@ Tonda söyleyen biri A440'a göre sabit bir kayma ile söyleyebilir (ör. herkes
 
 Tone.js `PitchShift` (gecikme hattı tabanlı) vokalde metalik kalıyor. Rubberband-wasm tek HTML dosyasına gömülemeyecek kadar büyük ve AudioWorklet/COOP gerektiriyor. Bunun yerine, zaten elimizde olan pitch track'ten perde işaretleri (pitch marks) çıkarıp **TD-PSOLA** uyguluyoruz. Tanecikler orijinal periyotlarla alındığı için spektral zarf (formantlar) korunur, yani "sincap sesi" oluşmaz. Kaydırma olmayan bölgeler orijinal örneklerle birebir aynı kalır.
 
+## Akor Öneri — sonraki akor ve tam progression önerisi
+
+`akor-oneri.html` (`node build.mjs` ile üretilir, kaynak `src/rec/`) Mini DAW'ın yanında duran ayrı, çok daha sade bir sayfadır. DAW değildir: eklediğin şarkılardan zevkini öğrenir, sonraki akoru ve tam progressionları önerir. Mini DAW (`index.html`) değişmedi; üst çubuktan bağlıdır.
+
+- **Sonraki akor:** bir akor seç (ya da kendin yaz); liste, genelde ne geldiğini yüzde, Roman rakamı ve gerekçeyle gösterir (🎧 "kütüphanende 3 şarkıda: …", 📚 teori, 🎨 ödünç renk, ✨ sürpriz). Boşluktan sonra akor varsa öneriler ondan sonraki akora da uyar.
+- **Tam progression:** **✨ Öner**, seçtiğin uzunlukta zevkine uyan adaylar kurar (Çok tanıdık / Tanıdık / Taze / Sürpriz) ve başa döner. **Macera** çubuğu tanıdıklık ile çeşitlilik arasında ayar yapar. Tutmak istediğin akorları kilitle (🔒), gerisi tamamlanır. **Kullan** adayı çizelgeye koyar, 👍 kütüphaneye ekler, 👎 benzerlerini azaltır.
+- **Zevk kütüphanesi:** akor şablonu (`| Am | F | C | G |` ya da `Am F C G`), .txt, .mid, hazır miks (.wav / .mp3) veya Mini DAW projesi (.json) ekle. Ton ve tempo otomatik bulunur; akorlar tona göre bağıl saklanır, yani aynı kalıp her tonda sayılır. Yıldız puanı (1★ ya da "eğitimde kullan" kapalı = kullanılmaz), zevk profili (sevdiğin geçişler, açılışlar, tipik akor süresi ve uygun ritim) ve JSON yedek vardır. Kütüphane boşken öneriler yaygın pop / rock / caz kalıplarından ve teoriden gelir.
+- **Duyumu değiştiren ayarlar:** ton ve kip, ölçü (4/4, 3/4, 2/4, 5/4, 6/8, 7/8, 9/8, 12/8), BPM, ölçü sayısı.
+- **Akor vuruş ritmi (19 kalıp):** Per Bar, Pushed, Push Pairs, 16th Push, Every 2 Bars, 2 Bars Pushed, Two per Bar, Double Push, Four per Bar, Long-Short-Short, Short-Short-Long, Three + One, Open then Busy, Slow to Fast, Turnaround, Tresillo, Charleston, Habanera, Stabs. Her vuruşu **1/32** ızgarada (1/16, 1/8, 1/4 de var) sürükleyebilirsin: taşı, sağ kenarından uzat / kısalt, çift tıkla vuruş ekle, sağ tık ya da Delete ile sil, ok tuşlarıyla bir ızgara adımı oynat. **Ritmi sıfırla** kalıba döner.
+- **Çal ve dışa aktar:** ▶ metronom ve döngü seçenekleriyle çalar; MIDI (akorlar + kök bas, vuruş konumları tam) ve kütüphaneye geri yapıştırabileceğin akor şablonu (.txt). Her şey tarayıcıda saklanır (`localStorage`); Ctrl+Z / Ctrl+Shift+Z geri al / yinele.
+
+Testler: `node tests/rec-rhythm.test.mjs`, `node tests/rec-model.test.mjs`, `node tests/rec-ui.test.mjs` (Tone.js gerekmez).
+
 ## Geliştirme
 
 Tek dosya `src/` altındaki parçalardan üretilir:

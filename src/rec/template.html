@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Akor Öneri — sonraki akor ve progression</title>
+<meta name="theme-color" content="#14110c">
+<style>/*__REC_STYLE__*/</style>
+</head>
+<body>
+<header id="top">
+  <div class="brand">Akor Öneri <small>zevkinle gelişen sonraki akor ve progression</small></div>
+  <nav class="tabs" role="tablist" aria-label="Bölümler">
+    <button role="tab" data-tab="suggest" aria-selected="true">Öneri</button>
+    <button role="tab" data-tab="library" aria-selected="false">Kütüphane <span id="libCount" class="badge">0</span></button>
+  </nav>
+  <a class="ghost" href="index.html" title="Eski Mini DAW">Mini DAW ›</a>
+</header>
+
+<main>
+<section id="tabSuggest" role="tabpanel">
+  <div class="bar controls" id="controls">
+    <label>Ton <select id="inTonic" aria-label="Ton"></select></label>
+    <label>Kip <select id="inMode" aria-label="Kip"><option value="major">Majör</option><option value="minor">Minör</option></select></label>
+    <label>Ölçü <select id="inMeter" aria-label="Ölçü"></select></label>
+    <label>BPM <input id="inBpm" type="number" min="40" max="240" step="1" value="100" aria-label="BPM"></label>
+    <label>Uzunluk <select id="inBars" aria-label="Uzunluk (ölçü)"></select></label>
+    <label class="wide">Vuruş ritmi <select id="inPattern" aria-label="Vuruş ritmi"></select></label>
+    <label>Akor değişimi <select id="inChange" aria-label="Akor değişimi"><option value="hit">Her vuruşta yeni akor</option><option value="bar">Ölçüde bir (vuruşlar tekrar)</option></select></label>
+    <label class="wide">Macera <input id="inAdv" type="range" min="0" max="100" value="40" aria-label="Macera"><span id="advOut" class="mono">40</span></label>
+  </div>
+  <p class="hint" id="patternHint"></p>
+
+  <div class="bar transport">
+    <button id="btnPlay" class="accent" title="Boşluk">▶ Çal</button>
+    <button id="btnStop" title="Durdur">■</button>
+    <label class="chk"><input type="checkbox" id="chkLoop" checked> Döngü</label>
+    <label class="chk"><input type="checkbox" id="chkClick"> Metronom</label>
+    <span class="sep"></span>
+    <label>Izgara <select id="inSnap" aria-label="Izgara"><option value="1">1/32</option><option value="2">1/16</option><option value="4">1/8</option><option value="8">1/4</option></select></label>
+    <label>Yakınlık <select id="inZoom" aria-label="Yakınlık"><option value="110">S</option><option value="170" selected>M</option><option value="260">L</option></select></label>
+    <span class="sep"></span>
+    <button id="btnUndo" title="Geri al (Ctrl+Z)" disabled>↶</button><button id="btnRedo" title="Yinele (Ctrl+Shift+Z)" disabled>↷</button>
+    <button id="btnClear">Temizle</button>
+    <span class="grow"></span>
+    <button id="btnSaveLib" title="Bu progression'ı beğendiklerine ekle (zevk verine katılır)">♥ Kütüphaneme ekle</button>
+    <button id="btnMidi">MIDI</button><button id="btnText">Metin</button>
+  </div>
+
+  <div id="tlWrap" class="tlwrap"><div id="tl" class="tl" tabindex="0" aria-label="Akor zaman çizelgesi"></div></div>
+  <div id="romans" class="romans" aria-live="polite"></div>
+
+  <div class="cols">
+    <div class="panel" id="nextBox">
+      <h2>Sonraki akor <small id="nextFor"></small></h2>
+      <div class="row">
+        <input id="inChordText" type="text" placeholder="Akoru kendin yaz (Am7, F/A…)" aria-label="Akor yaz" autocomplete="off">
+        <button id="btnPutText">Koy</button>
+      </div>
+      <div id="nextList" class="chips"></div>
+      <p class="hint" id="nextHint"></p>
+    </div>
+    <div class="panel" id="progBox">
+      <h2>Tam progression <small id="progFor"></small></h2>
+      <div class="row"><button id="btnGen" class="accent">✨ Öner</button><button id="btnMore" title="Aynı ayarlarla yeni bir tur">⟳ Başka</button><span class="hint" id="genHint"></span></div>
+      <div id="candList" class="cands"></div>
+    </div>
+  </div>
+</section>
+
+<section id="tabLibrary" role="tabpanel" hidden>
+  <div class="cols">
+    <div class="panel" id="addBox">
+      <h2>Şarkı ekle</h2>
+      <p class="hint">Akor şablonu yaz ya da yükle (.txt, .mid, hazır miks .wav / .mp3, Mini DAW projesi .json). Akorlar zevk modelini eğitir; ton ve tempo otomatik bulunur.</p>
+      <div class="row">
+        <input id="libTitle" type="text" placeholder="Şarkı adı" aria-label="Şarkı adı">
+        <label class="btnfile">Dosya seç<input id="libFile" type="file" accept=".txt,.mid,.midi,.json,audio/*,.wav,.mp3,.m4a,.ogg,.flac" hidden></label>
+      </div>
+      <textarea id="libText" rows="7" placeholder="| Am | F | C | G |&#10;| Am | F | C | G |&#10;&#10;ya da: Am F C G (her akor 1 ölçü), C:2 G (süre ölçü cinsinden)" aria-label="Akor şablonu"></textarea>
+      <div class="row">
+        <label>Ton <select id="libKey" aria-label="Şarkı tonu"></select></label>
+        <label>Ölçü <select id="libMeter" aria-label="Şarkı ölçüsü"></select></label>
+        <span class="grow"></span>
+        <button id="btnLibAdd" class="accent" disabled>Kütüphaneye ekle</button>
+      </div>
+      <p id="libMsg" class="hint" aria-live="polite"></p>
+    </div>
+    <div class="panel" id="profileBox">
+      <h2>Zevk profilin</h2>
+      <div id="profile"></div>
+      <div class="row">
+        <button id="btnExport">Yedekle (.json)</button>
+        <label class="btnfile">Geri yükle<input id="libImport" type="file" accept=".json,application/json" hidden></label>
+        <button id="btnWipe" class="danger">Hepsini sil</button>
+      </div>
+    </div>
+  </div>
+  <div class="panel">
+    <h2>Şarkılarım <small id="songsFor"></small></h2>
+    <div id="songs" class="songs"></div>
+  </div>
+</section>
+</main>
+<div id="status" class="status" role="status" aria-live="polite">Hazır.</div>
+
+<script id="core">/*__CORE__*/</script>
+<script id="rec">/*__REC__*/</script>
+<script id="recapp">/*__REC_APP__*/</script>
+</body>
+</html>

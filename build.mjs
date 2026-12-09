@@ -12,3 +12,12 @@ const out = tpl
     .replace("/*__IMPORT_PROMPT__*/''", () => JSON.stringify(read('./src/import-prompt.txt').trim())));
 writeFileSync(new URL('./index.html', import.meta.url), out);
 console.log('index.html yazıldı (' + (out.length / 1024).toFixed(0) + ' KB)');
+// Akor Öneri: DAW'dan bağımsız, yalnız akor çekirdeği + öneri modeli
+const recTpl = read('./src/rec/template.html');
+const rec = recTpl
+  .replace('/*__REC_STYLE__*/', () => read('./src/rec/rec.css'))
+  .replace('/*__CORE__*/', () => read('./src/core.js') + '\n' + read('./src/mixanalysis.js'))
+  .replace('/*__REC__*/', () => read('./src/rec/rhythm.js') + '\n' + read('./src/rec/model.js'))
+  .replace('/*__REC_APP__*/', () => read('./src/rec/app.js'));
+writeFileSync(new URL('./akor-oneri.html', import.meta.url), rec);
+console.log('akor-oneri.html yazıldı (' + (rec.length / 1024).toFixed(0) + ' KB)');
