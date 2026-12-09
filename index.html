@@ -48,6 +48,7 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
 #topbar { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { font-weight: 700; font-size: 15px; }
 .brand small { color: var(--muted); font-weight: 400; margin-left: 4px; }
+#inPackToolbar { width: auto; max-width: 150px; }
 .group { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 #posReadout { min-width: 88px; text-align: center; background: #0e1014; border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; }
 button.ab { min-width: 150px; }
@@ -329,6 +330,8 @@ details.sub.marks, div.sub.marks { border: 1px solid #ff9f4355; border-radius: 6
 
 .version-row { border-top: 1px solid var(--line); padding: 8px 0; }
 .version-row .row { margin-top: 5px; flex-wrap: wrap; }
+.sec-tools { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.sec-tools button.small { padding: 2px 6px; font-size: 11px; }
 </style>
 </head>
 <body>
@@ -348,11 +351,14 @@ details.sub.marks, div.sub.marks { border: 1px solid #ff9f4355; border-radius: 6
   </div>
   <div class="group">
     <button id="btnDemo" class="accent" title="Ölçü + ton + akorlar + davul + bas tek tuşla; sonra çalar">✨ Demo yap</button>
+    <select id="inPackToolbar" aria-label="Tür paketi (Demo yap bunu uygular)" title="Tür paketi: Demo yap seçili paketi uygular (4a ile aynı seçim)"></select>
     <label class="chk" title="Açıkken Demo yap, paket uygulama ve ⟳ akorlara dokunmaz; kendi seçtiğin akorlar korunur."><input type="checkbox" id="inPreserveChordsToolbar"> 🔒 Akorları koru</label>
     <button id="btnTest" class="accent">Test melodisi üret</button>
     <button id="btnUndo" title="Geri al (Ctrl+Z)" disabled>↶</button><button id="btnRedo" title="Yinele (Ctrl+Shift+Z)" disabled>↷</button>
     <button id="btnNew">Yeni</button>
     <button id="btnOpen">Proje aç</button>
+    <button id="btnOpenChords" title="Yalnız akor şablonu aç (.txt ya da .mid): melodi, vokal, bas ve davul izleri okunmaz; yalnız akorlarla çalışırsın. Şarkı yüklüyse akorlar onun üstüne kilitli yerleşir.">Akor şablonu aç</button>
+    <input type="file" id="fileChords" accept=".txt,.mid,.midi,text/plain,audio/midi,audio/x-midi" hidden>
     <button id="btnOpenMidi" title="Daha önce MIDI olarak kaydettiğin çalışmayı (melodi, bölümler, akorlar, bas, davul) projeye çevirip devam et">MIDI aç</button>
     <button id="btnSave">Proje kaydet</button>
     <label class="chk" title="Orijinal kaydı proje dosyasına WAV olarak göm"><input type="checkbox" id="chkEmbed" checked> sesi göm</label>
@@ -781,7 +787,7 @@ details.sub.marks, div.sub.marks { border: 1px solid #ff9f4355; border-radius: 6
       <label>Freesound API anahtarı <input id="inFreesoundKey" type="password" autocomplete="off"></label>
       <label>Gemini API anahtarı <input id="inGeminiKey" type="password" autocomplete="off"></label>
       <label>Gemini modeli <input id="inGeminiModel" type="text" list="geminiModels" autocomplete="off"></label>
-      <datalist id="geminiModels"><option value="gemini-2.5-flash"><option value="gemini-2.5-pro"></datalist>
+      <datalist id="geminiModels"><option value="gemini-3.6-flash"><option value="gemini-2.5-flash"><option value="gemini-2.5-pro"></datalist>
       <div class="grid2"><button id="btnSoundSave">Kaydet</button><button id="btnSoundClear">Anahtarları sil</button><button id="btnSoundProbe">Bağlantıyı dene</button></div>
       <button id="btnSoundSelect">Davul setini seç</button>
       <button id="btnSoundReroll">Sesleri yeniden seç</button>
@@ -2774,7 +2780,10 @@ function derive(proj, st) {
   const off = effectiveOffset(proj);
   const bars = totalBars(proj, st.duration);
   let sections = proj.sections.map((s) => Object.assign({ link: null }, s));
-  if (!sections.length) sections = [{ id: '_all', name: 'Tümü', startBar: 1, endBar: bars, implicit: true }];
+  if (!sections.length) { // bölüm yok: tüm şarkı; son bölüm silindiyse tonu saklanır (proj.implicitKey) ki akorlar aynı anahtarda kalsın
+    const ik = proj.implicitKey && proj.implicitKey.tonic != null && proj.implicitKey.mode ? { tonic: proj.implicitKey.tonic, mode: proj.implicitKey.mode } : {};
+    sections = [Object.assign({ id: '_all', name: 'Tümü', startBar: 1, endBar: bars, implicit: true }, ik)];
+  }
   sections.sort((a, b) => a.startBar - b.startBar);
   const secOfQ = (q) => { const bar = Math.floor(q / g.barQ + 1e-6) + 1; return sections.find((s) => bar >= s.startBar && bar <= s.endBar) || null; };
   // 3) notalar (zaman çizelgesi + düzenlemeler)
@@ -3140,7 +3149,7 @@ function exportMidi(proj, d, drums = null) {
   return writeMidi({
     quarterBpm: g.quarterBpm, meter: proj.settings.meter, markers,
     tracks: [
-      { name: 'Vokal (düzeltilmiş melodi)', channel: 0, program: 53, notes: vocal },
+      ...(vocal.length || proj.audio.source !== 'midi' ? [{ name: 'Vokal (düzeltilmiş melodi)', channel: 0, program: 53, notes: vocal }] : []), // yalnız akor şablonunda (melodisiz MIDI projesi) boş vokal izi yazılmaz
       ...(ins === 'guitar' ? [] : [{ name: po.inst === 'piano' && po.pattern === 'chord' ? 'Piyano akorları' : PIANO_STYLES[`${po.inst}-${po.pattern}`].name, channel: 1, program, notes: piano, texts }]),
       ...(gtr.length ? [{ name: 'Gitar', channel: 2, program: 25, notes: gtr, ...(ins === 'guitar' ? { texts } : {}) }] : []),
       ...(bass.length ? [{ name: 'Bas', channel: 3, program: proj.bass.instrumentType === 'synth' ? 38 : 33, notes: bass }] : []),
@@ -3358,6 +3367,154 @@ function importMidi(bytes, opts = {}) {
   return { settings: { bpm, meter }, notes, endQ, bars, sections, locks, chordStartBar, pianoStyle, bassOn, drum, warnings, melodyTrack: { index: mt.index, name: mt.name || `İz ${mt.index + 1}` }, trackChoices: pick.cands, ppq: info.ppq, chordCount: chordEvents.length };
 }
 
+// ---------------------------------------------------------------- YALNIZ AKOR İÇE AKTARMA: .mid → akor şablonu (melodi, bas ve davul okunmaz)
+// Akor adı metinleri varsa onlar (uygulamanın kendi çıktısı); yoksa akor izinin notalarından akor tanınır. Dönüş, parseChordChart ile aynı biçim.
+const RECOG_Q = ['', 'm', '7', 'maj7', 'm7', 'sus4', 'sus2', 'dim', 'aug', '6', 'm6', 'add9', 'madd9', 'm7b5', 'dim7'].filter((q) => CHORD_Q[q]);
+// pc ağırlıkları (12) → en uygun akor; sade üçlüler tercih edilir, dördüncü ses yalnızca yeterince duyuluyorsa akora girer
+function recognizeChord(w, bassPc) {
+  const tot = w.reduce((a, b) => a + b, 0);
+  if (tot < 1e-6) return null;
+  let best = null;
+  for (let root = 0; root < 12; root++) {
+    for (const q of RECOG_Q) {
+      const iv = CHORD_Q[q], pcs = iv.map((x) => (root + x) % 12), set = new Set(pcs);
+      let inn = 0, out = 0, miss = 0;
+      for (let pc = 0; pc < 12; pc++) { if (set.has(pc)) inn += w[pc]; else out += w[pc]; }
+      pcs.forEach((pc, i) => { if (w[pc] < (i >= 3 ? 0.1 : 0.06) * tot) miss += i === 0 ? 1.0 : i >= 3 ? 0.4 : 0.6; });
+      const score = inn / tot - 1.4 * (out / tot) - 0.22 * miss - 0.02 * iv.length - (q === '' || q === 'm' ? 0 : 0.04) + (bassPc === root ? 0.12 : 0);
+      if (!best || score > best.score) best = { score, root, q };
+    }
+  }
+  return best && best.score > 0.25 ? { root: best.root, q: best.q, bass: null } : null;
+}
+// notalar: [{q0, q1, midi, vel}] (çeyrek); g: ızgara; bars: ölçü sayısı → hücreler {bar, half, chord}
+function chordCellsFromNotes(notes, g, bars) {
+  const per = g.split ? 2 : 1, unit = g.barQ / per, nU = bars * per, got = new Array(nU).fill(null);
+  for (let u = 0; u < nU; u++) {
+    const a = u * unit, z = a + unit, w = new Array(12).fill(0);
+    let low = null;
+    for (const n of notes) {
+      const ov = Math.min(n.q1, z) - Math.max(n.q0, a);
+      if (ov <= 1e-6) continue;
+      const wt = ov * (0.6 + 0.4 * (n.vel || 90) / 127);
+      w[mod12(n.midi)] += wt;
+      if (ov >= 0.25 * unit && (!low || n.midi < low.midi)) low = n;
+    }
+    got[u] = recognizeChord(w, low ? mod12(low.midi) : null);
+  }
+  // sessiz birimler önceki akoru sürdürür (ilk akordan önceki boşluk ilk akorla dolar)
+  let cur = null;
+  for (let u = 0; u < nU; u++) { if (got[u]) cur = got[u]; else got[u] = cur; }
+  const first = got.find(Boolean);
+  for (let u = 0; u < nU && !got[u]; u++) got[u] = first || null;
+  const cells = [], same = (a, b) => !!a && !!b && a.root === b.root && a.q === b.q;
+  for (let b = 1; b <= bars; b++) {
+    const a = got[(b - 1) * per], c = per === 2 ? got[(b - 1) * per + 1] : a;
+    if (!a) continue;
+    if (per === 1 || same(a, c)) cells.push({ bar: b, half: null, chord: a, line: 0 });
+    else { cells.push({ bar: b, half: 0, chord: a, line: 0 }); cells.push({ bar: b, half: 1, chord: c, line: 0 }); }
+  }
+  return cells;
+}
+// akorlardan ton: majör / minör ölçekler; akorların ölçeğe uyumu + ilk / son akorun kökü
+function inferKeyFromChords(cells) {
+  const list = (cells || []).filter((c) => c && c.chord);
+  if (!list.length) return null;
+  const wOf = (c) => (c.half == null ? 1 : 0.5);
+  let best = null;
+  for (const mode of ['major', 'minor']) for (let tonic = 0; tonic < 12; tonic++) {
+    const sc = new Set(scalePcs(tonic, mode));
+    let score = 0;
+    for (const c of list) {
+      const iv = CHORD_Q[c.chord.q] || CHORD_Q[''], pcs = iv.map((x) => (c.chord.root + x) % 12);
+      score += wOf(c) * (pcs.filter((p) => sc.has(p)).length / pcs.length);
+      if (c.chord.root === tonic) score += wOf(c) * 0.12 * ((iv[1] === 3) === (mode === 'minor') ? 1 : 0.2);
+    }
+    const f = list[0].chord, l = list[list.length - 1].chord;
+    if (f.root === tonic) score += 0.6; if (l.root === tonic) score += 0.5;
+    if (!best || score > best.score + 1e-9) best = { score, tonic, mode };
+  }
+  return { tonic: best.tonic, mode: best.mode };
+}
+// bytes → { meta:{bpm, meter}, sections, cells, errors, warnings, bars, source, usedTracks } ya da { error }
+function chartFromMidi(bytes, opts = {}) {
+  const info = readMidiFile(bytes);
+  if (info.error) return { error: info.error };
+  const warnings = [];
+  const sg = info.sigs.slice().sort((a, b) => a.tick - b.tick)[0];
+  let meter = '4/4';
+  if (sg) { const k = `${sg.num}/${sg.den}`; if (METERS[k]) meter = k; else warnings.push(`${k} ölçüsü desteklenmiyor; 4/4 olarak açıldı.`); }
+  const tp = info.tempos.slice().sort((a, b) => a.tick - b.tick), micro = tp.length ? tp[0].micro : 500000;
+  const bpm = Math.round(((60000000 / micro) / METERS[meter].pulseQ) * 10) / 10;
+  const g = makeGrid({ bpm, meter }), Q = (tick) => tick / info.ppq;
+  let endQ = 0;
+  const pitched = info.tracks.filter((t) => t.notes.length && !(t.channels.size && [...t.channels].every((c) => c === 9)));
+  for (const t of pitched) for (const n of t.notes) endQ = Math.max(endQ, Q(n.tick1));
+  for (const t of info.tracks) for (const x of t.texts) if (x.type === 1) endQ = Math.max(endQ, Q(x.tick));
+  if (endQ <= 0) return { error: 'MIDI dosyasında akor bulunamadı (nota ya da akor adı yok).' };
+  const bars = Math.max(4, Math.ceil(endQ / g.barQ - 1e-6));
+  // bölümler: marker olayları (uygulamanın kendi çıktısı); akorları etkilemez
+  const marks = [];
+  for (const t of info.tracks) for (const x of t.texts) if (x.type === 6 && x.text.trim() && x.text.trim() !== 'Tümü') marks.push({ q: Q(x.tick), text: x.text.trim() });
+  marks.sort((a, b) => a.q - b.q);
+  const sections = marks.map((m, i) => {
+    const [nm, ...rest] = m.text.split(/\s[—–-]\s/), key = rest.length ? parseKeyText(rest.join(' — ')) : null;
+    const sb = Math.floor(m.q / g.barQ + 1e-6) + 1, nx = marks[i + 1] ? Math.floor(marks[i + 1].q / g.barQ) : bars;
+    return { name: nm.trim() || 'Bölüm', tonic: key ? key.tonic : null, mode: key ? key.mode : null, startBar: sb, endBar: Math.max(sb, nx) };
+  }).filter((s, i, a) => i === 0 || s.startBar > a[i - 1].startBar);
+  for (let i = 0; i < sections.length - 1; i++) sections[i].endBar = Math.min(sections[i].endBar, sections[i + 1].startBar - 1);
+  if (sections.length) sections[sections.length - 1].endBar = bars;
+  // 1) akor adı metinleri
+  let named = [];
+  for (const t of info.tracks) {
+    const ev = t.texts.filter((x) => x.type === 1).map((x) => ({ q: Q(x.tick), chord: parseChord(x.text) })).filter((x) => x.chord);
+    if (ev.length >= 2 && ev.length > named.length) named = ev;
+  }
+  let cells = [], source, usedTracks = [];
+  if (named.length) {
+    named.sort((a, b) => a.q - b.q);
+    const per = g.split ? 2 : 1, unit = g.barQ / per, nU = bars * per, at = new Array(nU).fill(null);
+    for (const e of named) { const u = Math.round(e.q / unit); if (u >= 0 && u < nU) at[u] = e.chord; }
+    let cur = null;
+    for (let u = 0; u < nU; u++) { if (at[u]) cur = at[u]; else at[u] = cur; }
+    const first = at.find(Boolean);
+    for (let u = 0; u < nU && !at[u]; u++) at[u] = first;
+    for (let b = 1; b <= bars; b++) {
+      const a = at[(b - 1) * per], c = per === 2 ? at[(b - 1) * per + 1] : a;
+      if (!a) continue;
+      if (per === 1 || (a.root === c.root && a.q === c.q && a.bass === c.bass)) cells.push({ bar: b, half: null, chord: { root: a.root, q: a.q, bass: a.bass ?? null }, line: 0 });
+      else { cells.push({ bar: b, half: 0, chord: { root: a.root, q: a.q, bass: a.bass ?? null }, line: 0 }); cells.push({ bar: b, half: 1, chord: { root: c.root, q: c.q, bass: c.bass ?? null }, line: 0 }); }
+    }
+    source = 'names'; usedTracks = ['akor adı metinleri'];
+  } else {
+    // 2) notalardan: melodi, bas ve davul izleri dışarıda; yalnız akor izi (çok sesli iz) kullanılır
+    const pick = pickMelodyTrack(info), melody = pick.best;
+    const mono = (t) => { let m = 0; for (let i = 0; i < t.notes.length; i++) if (i + 1 >= t.notes.length || t.notes[i + 1].tick0 >= t.notes[i].tick1 - 1) m++; return m / t.notes.length; };
+    const mean = (t) => t.notes.reduce((a, n) => a + n.midi, 0) / t.notes.length;
+    let use = opts.tracks ? pitched.filter((t) => opts.tracks.includes(t.index)) : pitched.filter((t) => t.notes.length >= 3);
+    if (!opts.tracks) {
+      const isBass = (t) => /(^|\s)(bas|bass)\b/i.test(t.name) || (mono(t) > 0.85 && mean(t) < 52);
+      const isLead = (t) => t === melody || /vokal|vocal|melod|lead|voice|şarkı|sarki/i.test(t.name);
+      const chordish = (t) => !isBass(t) && !isLead(t);
+      const pool = use.filter(chordish);
+      if (pool.length) use = pool;
+      else { const noLead = use.filter((t) => !isLead(t)); use = noLead.length ? noLead : use; }
+      // tek sesli (melodi gibi) izler yalnızca çok sesli iz varsa elenir
+      const poly = use.filter((t) => mono(t) < 0.8);
+      if (poly.length) use = poly;
+    }
+    if (!use.length) return { error: 'Akor çıkarılacak bir nota izi bulunamadı.' };
+    const notes = [];
+    for (const t of use) for (const n of t.notes) notes.push({ q0: Q(n.tick0), q1: Q(n.tick1), midi: n.midi, vel: n.vel });
+    cells = chordCellsFromNotes(notes, g, bars);
+    source = 'notes'; usedTracks = use.map((t) => t.name || `İz ${t.index + 1}`);
+    const skipped = info.tracks.filter((t) => t.notes.length && !use.includes(t)).map((t) => t.name || `İz ${t.index + 1}`);
+    if (skipped.length) warnings.push(`Atlanan izler: ${skipped.join(', ')} (melodi, bas, davul ya da akor olmayan).`);
+  }
+  if (!cells.length) return { error: 'MIDI dosyasında akor bulunamadı.' };
+  return { meta: { bpm, meter }, sections, cells, errors: [], warnings, bars, source, usedTracks };
+}
+
 const Core = {
   PC_SHARP, PC_FLAT, MODES, MODE_ORDER, METERS, CHORD_Q, TEST_SCORE,
   PITCH_DEFAULTS, SEG_DEFAULTS, AUTOTUNE_DEFAULTS, CHORD_DEFAULTS, IN_TUNE_CENTS,
@@ -3365,7 +3522,7 @@ const Core = {
   makeGrid, scalePcs, keyUsesFlats, keyName, resample,
   detectPitch, segmentNotes, metricPos, chordWeight, histWeight, suggestKeys, lastWeightedNote,
   normalizeCustomSets, customFillSet, nearestScaleNote, isChromaticPassing, computeCorrection, psolaShift, keyAmbiguity, tuningReference, normSectionType, SECTION_TYPES, SECTION_TYPE_NAMES, CLICK_FEELS, clickKind, parseChordChart, blankChart, parseKeyText,
-  diatonicChords, homeChord, chordPcs, chordName, parseChord, roleLabel, scoreChord, slotNotes, buildChords, buildChordsViterbi, CHORD_ENGINES, voiceChords, sameChord,
+  diatonicChords, homeChord, chordPcs, chordName, parseChord, recognizeChord, chordCellsFromNotes, inferKeyFromChords, chartFromMidi, roleLabel, scoreChord, slotNotes, buildChords, buildChordsViterbi, CHORD_ENGINES, voiceChords, sameChord,
   writeMidi, parseMidi, encodeWav, decodeWav, renderPiano, renderSynth, SYNTH, synthEnv, synthPianoSample, synthTestVocal,
   PIANO_STYLES, PIANO_DEFAULTS, ARP_RATES, pianoOpts, readMidiFile, importMidi, pickMelodyTrack, arrangePiano, swingMap, swingUnmap, estimateSwing, swingToPart, getFFT, arrangeDrums, applyNoteSplits, addNoteSplit, removeNoteSplit, shiftSong,
   newProject, derive, totalBars, effectiveOffset, findEdit, pianoEvents, chordChart, exportMidi,
@@ -4225,6 +4382,7 @@ function defaultGuitarPart(meter = '4/4') {
     fx: { chorus: 0, delay: { mix: 0, time: '8n', feedback: 0.3 }, reverb: 0.15 },
     humanize: { strumSpreadMs: 12, velocityJitter: 0.08, timingJitterMs: 4 },
     swing: 0,
+    groove: true, // ritim, çalış biçimi ve şekil bölüme / davula / piyanoya göre türetilir (src/guitargroove.js); elle düzenleme kapatır
   };
 }
 function defaultGuitarState(meter = '4/4') { return { instrument: 'piano', parts: { _all: defaultGuitarPart(meter) }, presets: [] }; }
@@ -4247,6 +4405,7 @@ function normalizeGuitarState(st, meter) {
     const p = st.parts[k];
     st.parts[k] = Object.assign({}, base, p, { arpeggio: Object.assign({}, base.arpeggio, p.arpeggio), voicing: Object.assign({}, base.voicing, p.voicing),
       fx: Object.assign({}, base.fx, p.fx, { delay: Object.assign({}, base.fx.delay, p.fx && p.fx.delay) }), humanize: Object.assign({}, base.humanize, p.humanize), stepOverrides: p.stepOverrides || {} });
+    st.parts[k].groove = p.groove === true; // bayrağı olmayan eski parti elle yazılmıştır: olduğu gibi çalar
     normalizeGuitarPart(st.parts[k], meter);
   }
   st.presets = st.presets || [];
@@ -4301,8 +4460,9 @@ function guitarEvents(slots, g, getPart, opts = {}) {
   // 1) voicing: aynı partiyi paylaşan akorlar zaman sırasıyla tek dizi (el hareketi minimum)
   const parts = slots.map((sl) => getPart(sl));
   const voic = new Array(slots.length);
-  for (const p of new Set(parts)) {
-    const idx = slots.map((_, i) => i).filter((i) => parts[i] === p);
+  const groupOf = (p) => (p.vgroup != null ? p.vgroup : p); // groove partileri aynı sesleme ayarını paylaşıyorsa tek el hareketi dizisi
+  for (const gk of new Set(parts.map(groupOf))) {
+    const idx = slots.map((_, i) => i).filter((i) => groupOf(parts[i]) === gk), p = parts[idx[0]];
     const vs = C.guitarVoicings(idx.map((i) => ({ chord: slots[i].chord, tonic: slots[i].tonic })), p.voicing);
     idx.forEach((i, k) => { voic[i] = vs[k]; });
   }
@@ -4622,6 +4782,187 @@ function renderGuitar(events, sr, length, spq, gain = 1) {
 Object.assign(C, { TUNINGS, GUITAR_FALLBACK, guitarBaseQuality, guitarDrone, guitarVoicings, guitarMoveCost: moveCost, guitarToneSpec: toneSpec,
   GUITAR_PATTERNS, GUITAR_MODES, ARTICULATIONS, guitarPatternsFor, defaultGuitarPart, defaultGuitarState, normalizeGuitarPart, normalizeGuitarState, guitarPartFor, stepArticulation, setStepArticulation,
   guitarSlotsFrom, guitarEvents, patternById, clonePattern, GRID_Q, RATE_Q, ksPluck, renderGuitar, guitarFx });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+// ---------------------------------------------------------------- GİTAR GROOVE: türe, bölüme, davula ve diğer çalgılara bağlı gitar partisi
+// DOM'suz; Core.GuitarGroove (build'de guitar.js'in ardından). Elle yazılmış parti yerine, çalma anında bölüm başına bir parti TÜRETİR:
+//   1) tür (paket): her türün enerji kovasına (low / mid / high) göre rolleri vardır (halka, arpej, folk, palm-mute 8'lik, skank, kick vuruşu…),
+//   2) bölüm enerjisi: giriş / köprü sade, kıta orta, nakarat dolu,
+//   3) davul: o ölçüde çalan loop'un kick'ine kilitlenen roller kick'e vurgu koyar, skank / chop kick'ten kaçınır, vuruşlar trampette keser,
+//   4) iş bölümü: piyano / synth arpej çalıyorsa gitar sade (halka, skank, chop, vuruş); piyano blok akor tutuyorsa gitar ritim ya da arpej;
+//      piyano yoksa gitar harmoniyi taşır; piyano ya da bas varken üst üç tel (üçlü) çalınır, kalın tellerle çakışma olmaz,
+//   5) rastgelelik yok: aynı girdi → aynı parti; insan titremesi küçültülür (davula sıkı).
+// Part.groove === true ise geçerlidir; elle düzenlenen parti (groove: false) olduğu gibi çalar.
+(function (root) {
+const C = root.Core;
+const { clamp } = C;
+const STEP_Q = 0.25;
+
+// ---------------------------------------------------------------- 1) ROLLER (16'lık ızgarada adım dizisi)
+// d aşağı · u yukarı · x ölü · - es; BÜYÜK harf = vurgu. Dinamik roller (stab, chop) kick / trampet adımlarından kurulur.
+const grid = (n) => new Array(n).fill('-');
+const put = (g, list, ch) => { for (const s of list) if (s >= 0 && s < g.length) g[s] = ch; return g; };
+const pick = (s) => s.split('');
+const ROLES = {
+  // halka: tek vuruş, akor sonuna kadar çalar
+  pad: { mode: 'strum', art: 'letRing', sust: true, fit: 'free', steps: ({ n }) => put(grid(n), [0], 'D') },
+  pad2: { mode: 'strum', art: 'letRing', sust: true, fit: 'free', steps: ({ n }) => put(put(grid(n), [0], 'D'), [Math.round(n / 2)], 'd') },
+  // arpej: ızgara bir maskedir (arpej hızının her adımında bir ses)
+  arp8: { mode: 'arpeggio', rate: '8n', dir: 'up', busy: true, fit: 'free', steps: ({ n }) => put(grid(n), range(0, n, 2), 'd').map((c, i) => (i === 0 ? 'D' : c)) },
+  arp8ud: { mode: 'arpeggio', rate: '8n', dir: 'upDown', busy: true, fit: 'free', steps: ({ n }) => put(grid(n), range(0, n, 2), 'd').map((c, i) => (i === 0 ? 'D' : c)) },
+  travis: { mode: 'arpeggio', rate: '8n', dir: 'travis', busy: true, fit: 'free', steps: ({ n }) => put(grid(n), range(0, n, 2), 'd').map((c, i) => (i === 0 ? 'D' : c)) },
+  arp16: { mode: 'arpeggio', rate: '16n', dir: 'up', busy: true, fit: 'free', steps: ({ n }) => put(grid(n), range(0, n, 1), 'd').map((c, i) => (i === 0 ? 'D' : c)) },
+  // strum
+  folk: { mode: 'strum', busy: true, fit: 'lock', steps: () => pick('D---d-u---u-d-u-') },
+  strum8: { mode: 'strum', busy: true, fit: 'lock', steps: ({ n }) => put(grid(n), range(0, n, 2), 'd') },
+  strum8ud: { mode: 'strum', busy: true, fit: 'lock', steps: ({ n }) => pick('d-u-d-u-d-u-d-u-').slice(0, n) },
+  pm8: { mode: 'strum', art: 'palmMute', busy: true, drive: true, fit: 'lock', steps: ({ n }) => put(grid(n), range(0, n, 2), 'd') },
+  gallop: { mode: 'strum', busy: true, drive: true, fit: 'lock', steps: () => pick('d-dd'.repeat(4)) },
+  sync: { mode: 'strum', fit: 'lock', steps: () => pick('d--d--d-d--d--d-') },
+  // seyrek: yalnızca kick ya da offbeat / backbeat
+  skank: { mode: 'strum', art: 'staccato', fit: 'dodge', steps: ({ n }) => put(grid(n), range(2, n, 4), 'u') },
+  chop: { mode: 'strum', art: 'staccato', fit: 'free', steps: ({ n, S }) => put(grid(n), S && S.length ? S : [Math.round(n / 4), Math.round((3 * n) / 4)], 'd') },
+  stab: { mode: 'strum', fit: 'lock', steps: ({ n, K }) => put(put(grid(n), (K || []).filter((k) => k % 2 === 0 || k === 3 || k === 11), 'd'), [0], 'D') },
+};
+// 3/4 ve 6/8: tek çeyrek / noktalı çeyrek nabzı; adım sayısı 12 (16'lık ızgara)
+const ROLES_34 = {
+  pad: ROLES.pad, pad2: { ...ROLES.pad2, steps: ({ n }) => put(put(grid(n), [0], 'D'), [8], 'd') },
+  arp8: ROLES.arp8, arp8ud: ROLES.arp8ud, travis: ROLES.arp8,
+  waltz: { mode: 'strum', busy: true, fit: 'lock', steps: () => pick('D---d---d---') },
+  waltzbass: { mode: 'bassChord', busy: true, fit: 'lock', bassSteps: [0], steps: () => pick('D---d---d---') },
+  sync: { mode: 'strum', fit: 'lock', steps: () => pick('D-----d-----') },
+};
+const ROLES_68 = {
+  pad: ROLES.pad, pad2: { ...ROLES.pad2, steps: ({ n }) => put(put(grid(n), [0], 'D'), [6], 'd') },
+  arp8: ROLES.arp8, arp8ud: ROLES.arp8ud, travis: ROLES.arp8,
+  six8: { mode: 'strum', busy: true, fit: 'lock', steps: () => pick('D---d-u-d-u-') },
+  dotted: { mode: 'strum', fit: 'lock', steps: () => pick('D-----d-----') },
+};
+function range(a, b, step) { const o = []; for (let i = a; i < b; i += step) o.push(i); return o; }
+const ROLE_TABLE = { '4/4': ROLES, '3/4': ROLES_34, '6/8': ROLES_68 };
+
+// ---------------------------------------------------------------- 2) TÜRLER: enerji kovasına göre aday roller (öncelik sırasıyla)
+// off: bölüm enerjisine eklenen kayma · lift: yüksek kovada ton bir kademe yükselir (clean → crunch → drive) · led: gitar ana ritim çalgısı (piyano meşgulken de çalar)
+const FEELS = {
+  'dream-pop': { bands: { low: ['pad', 'arp8'], mid: ['arp8ud', 'arp8'], high: ['arp16', 'arp8ud'] } },
+  'indie-pop': { bands: { low: ['arp8', 'pad'], mid: ['folk', 'strum8ud'], high: ['strum8ud', 'folk', 'strum8'] } },
+  'electro-pop': { bands: { low: ['pad'], mid: ['skank', 'chop'], high: ['skank', 'strum8'] } },
+  'alt-rock': { led: true, lift: true, bands: { low: ['pm8', 'pad'], mid: ['pm8', 'gallop'], high: ['gallop', 'strum8'] } },
+  'indie-rock': { led: true, lift: true, bands: { low: ['arp8', 'pm8'], mid: ['strum8ud', 'pm8'], high: ['strum8', 'strum8ud'] } },
+  'post-punk': { led: true, bands: { low: ['skank'], mid: ['skank', 'chop'], high: ['skank', 'sync'] } },
+  synthwave: { bands: { low: ['pad'], mid: ['pm8'], high: ['strum8', 'pm8'] } },
+  darkwave: { bands: { low: ['pad'], mid: ['arp8'], high: ['arp8ud', 'arp8'] } },
+  'alternative-pop': { bands: { low: ['pad'], mid: ['arp8'], high: ['folk', 'arp8ud'] } },
+  'pop-rock': { led: true, bands: { low: ['arp8', 'pad'], mid: ['strum8', 'folk'], high: ['strum8ud', 'strum8', 'sync'] } },
+  akustik: { off: -0.05, bands: { low: ['travis', 'arp8'], mid: ['folk', 'travis'], high: ['folk', 'strum8ud'] } },
+  balad: { off: -0.05, bands: { low: ['pad'], mid: ['pad2', 'arp8'], high: ['arp8ud', 'pad2'] } },
+  synthpop: { bands: { low: ['pad'], mid: ['chop'], high: ['skank', 'chop'] } },
+  'dans-elektronik': { bands: { low: ['pad'], mid: ['chop'], high: ['skank', 'chop'] } },
+  'trip-hop': { off: -0.05, bands: { low: ['pad', 'arp8'], mid: ['pad2', 'arp8'], high: ['arp8', 'arp8ud', 'sync'] } },
+  vals: { meter: '3/4', bands: { low: ['pad'], mid: ['waltzbass', 'arp8'], high: ['waltz', 'waltzbass'] } },
+  'balad-68': { meter: '6/8', bands: { low: ['pad'], mid: ['arp8', 'dotted'], high: ['six8', 'dotted'] } },
+};
+const SPARSE = { low: ['pad'], mid: ['pad2', 'chop'], high: ['sync', 'stab', 'chop'] };
+const METER_FEEL = { '3/4': 'vals', '6/8': 'balad-68' };
+const TONES = ['clean', 'crunch', 'drive'];
+const ENERGY = { intro: 0.25, verse: 0.4, prechorus: 0.6, chorus: 0.825, postchorus: 0.7, bridge: 0.3, outro: 0.25, instrumental: 0.5, other: 0.5 };
+
+function feelOf(proj, meter) {
+  if (meter !== '4/4') return METER_FEEL[meter] || null;
+  const id = proj.pack && proj.pack.id;
+  if (id && FEELS[id] && !FEELS[id].meter) return id;
+  const tone = proj.guitar && proj.guitar.parts && proj.guitar.parts._all && proj.guitar.parts._all.tone;
+  return tone === 'clean' ? 'indie-pop' : 'pop-rock'; // paketsiz: kayıt tonuna göre pop çizgisi
+}
+const bandOf = (e) => (e < 0.34 ? 'low' : e < 0.7 ? 'mid' : 'high');
+
+// davul loop'unun bir şeridi → 16'lık adım listesi
+function laneSteps(L, lane, barQ, n) {
+  const str = L && L[lane];
+  if (!str) return null;
+  const out = [], per = barQ / str.length;
+  for (let j = 0; j < str.length; j++) {
+    if (str[j] !== 'x' && str[j] !== 'X') continue;
+    const s = Math.round((j * per) / STEP_Q);
+    if (s >= 0 && s < n && !out.includes(s)) out.push(s);
+  }
+  return out;
+}
+// aday rol ile davulun uyumu (bas groove'uyla aynı fikir): lock → kick'leri kapsar, dodge → kick'ten kaçınır
+function fit(role, hits, K, index) {
+  const bonus = -0.15 * index;
+  if (role.fit === 'free') return 1 + bonus; // arpej / halka: tür sırasına göre; yalnızca iyi oturan kilitli rol bunu geçer
+  if (!K || !K.length || !hits.length) return bonus;
+  const hit = hits.filter((s) => K.includes(s)).length;
+  if (role.fit === 'dodge') return 3 * (1 - hit / hits.length) * Math.min(1, (K.length - 1) / 3) + bonus;
+  if (role.fit === 'lock') return 3 * (hit / K.length) - (hits.length - hit) / hits.length + bonus;
+  return bonus;
+}
+
+// ---------------------------------------------------------------- 3) PARTİ TÜRETME
+const cache = new Map();
+const clone = (v) => JSON.parse(JSON.stringify(v));
+function derive(proj, d, slot, part, o = {}) {
+  if (!part || part.groove !== true || !d || !d.g) return part;
+  const g = d.g, meter = g.meter, table = ROLE_TABLE[meter];
+  const feelId = feelOf(proj, meter), feel = feelId && FEELS[feelId];
+  if (!table || !feel) return part;
+  const n = Math.round(g.barQ / STEP_Q), bar = Math.floor(slot.q0 / g.barQ + 1e-6) + 1;
+  const sec = d.sections.find((s) => bar >= s.startBar && bar <= s.endBar) || null;
+  const type = (sec && sec.typeNorm) || 'other';
+  const band = bandOf(clamp((ENERGY[type] ?? 0.5) + (feel.off || 0), 0, 1));
+  const layers = sec ? C.effectiveLayers(proj, d, sec.id) : { piano: false, guitar: true, bass: false, drums: false };
+  const L = layers.drums && C.drumLoopForBar ? C.drumLoopForBar(proj, d, bar) : null;
+  const K = laneSteps(L, 'K', g.barQ, n), S = laneSteps(L, 'S', g.barQ, n);
+  // diğer akor çalgısı (piyano / synth): arpej ve shuffle meşguldür, blok akor sakindir
+  const pianoStyle = (sec && (proj.sections || []).find((s) => s.id === (C.linkedRoot ? C.linkedRoot(proj, d, sec.id) : sec.id))?.arr?.piano) || (proj.piano && proj.piano.style) || 'piano-chord';
+  const pianoKind = pianoStyle === 'off' ? null : (C.PIANO_STYLES[pianoStyle] || C.PIANO_STYLES['piano-chord']).pattern;
+  const pianoOn = !!layers.piano && !!pianoKind, pianoBusy = pianoOn && pianoKind !== 'chord';
+  let names = feel.bands[band].filter((r) => table[r]);
+  const base = names;
+  if (pianoBusy && !feel.led) names = names.filter((r) => !table[r].busy);
+  else if (pianoOn && pianoKind === 'chord') names = names.filter((r) => !table[r].sust || band === 'low');
+  if (!names.length) names = base.filter((r) => !table[r].busy);
+  if (!names.length) names = SPARSE[band].filter((r) => table[r]); // piyano meşgul, türün adayı kalmadı: seyrek ama sönük olmayan roller
+  if (!names.length) names = ['pad'].filter((r) => table[r]);
+  const ctx = { n, K, S };
+  const cands = names.map((name, index) => {
+    const role = table[name], steps = role.steps(ctx), hits = steps.map((c, i) => (c === '-' ? -1 : i)).filter((i) => i >= 0);
+    return { name, role, steps, hits, score: fit(role, hits, K, index) };
+  }).sort((a, b) => b.score - a.score);
+  const best = cands[(o.variant || 0) % cands.length];
+  const role = best.role;
+  const steps = best.steps.slice();
+  // kick'e vurgu: kilitli rollerde kick adımlarındaki vuruşlar vurgulu (büyük harf); ilk vuruş her zaman
+  if (role.fit === 'lock' && K) for (const k of K) if (steps[k] !== '-' && steps[k] !== 'x') steps[k] = steps[k].toUpperCase();
+  const pattern = {
+    id: `groove:${best.name}`, name: `Groove · ${best.name}`, meter, grid: '16n',
+    steps: steps.map((c) => (c === '-' ? { type: 'rest' } : Object.assign({ type: c.toLowerCase() === 'u' ? 'U' : c.toLowerCase() === 'x' ? 'dead' : 'D' }, c === c.toUpperCase() && c !== '-' ? { accent: true } : {}, role.art ? { defaultArticulation: role.art } : {}))),
+    compatibleModes: ['strum', 'arpeggio', 'bassChord'],
+  };
+  if (role.bassSteps) pattern.bassSteps = role.bassSteps;
+  // ses şekli: piyano / synth varken üst üç tel, yoksa tam akor; sürüş rolleri bas varken power
+  let shape = pianoOn && !feel.led ? 'triad' : 'full';
+  if (role.drive) shape = layers.bass || pianoOn ? 'power' : 'full';
+  else if (pianoOn && feel.led) shape = band === 'high' ? 'full' : 'triad';
+  let tone = part.tone;
+  if (feel.lift && band === 'high') tone = TONES[Math.min(TONES.indexOf(part.tone) + 1, 2)] || part.tone;
+  const out = clone(part);
+  Object.assign(out, {
+    mode: role.mode, pattern, stepOverrides: {}, articulation: role.art || 'normal', directionMode: 'alternate', tone,
+    humanize: { strumSpreadMs: part.humanize ? part.humanize.strumSpreadMs : 12, velocityJitter: Math.min(0.04, part.humanize ? part.humanize.velocityJitter : 0.04), timingJitterMs: Math.min(1.5, part.humanize ? part.humanize.timingJitterMs : 1.5) },
+  });
+  if (role.mode === 'arpeggio') out.arpeggio = { direction: role.dir, rate: role.rate };
+  out.voicing = Object.assign({}, part.voicing, { shape });
+  out.vgroup = JSON.stringify(out.voicing); // aynı sesleme ayarını paylaşan partiler tek el hareketi dizisi olur
+  out.grooveInfo = { feel: feelId, band, role: best.name, shape, piano: pianoOn ? pianoKind : null, bass: !!layers.bass, kicks: K };
+  const key = JSON.stringify([out.mode, out.pattern, out.arpeggio, out.articulation, out.tone, out.voicing, out.humanize, out.swing, out.fx, out.palmMuteAmount, out.directionMode]);
+  if (!cache.has(key)) { if (cache.size > 400) cache.clear(); cache.set(key, out); }
+  const hit = cache.get(key);
+  return Object.assign(hit, { grooveInfo: out.grooveInfo }); // aynı biçim aynı nesne (arrangement gruplaması kimlik karşılaştırır)
+}
+
+Object.assign(C, { GuitarGroove: { ROLES, ROLES_34, ROLES_68, FEELS, METER_FEEL, derive, feelOf, bandOf } });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 // ---------------------------------------------------------------- VOKAL TEMİZLİĞİ + OTOMATİK MİKS (DOM'suz, çevrimdışı; oynatma ve dışa aktarım aynı yolu kullanır)
@@ -5079,7 +5420,7 @@ function defaultBassSection(type, instrumentType) {
 function defaultBassTrack() {
   return {
     enabled: false, generated: false, volume: 0.8, seed: 1, instrumentType: 'bass-guitar', instrumentPreset: 'Dark pick', layer: null, doubleLow: false,
-    styleProfileId: 'post-punk-drive', styleMix: null, useSampler: false, range: Object.assign({}, RANGE_DEFAULT['bass-guitar']),
+    styleProfileId: 'post-punk-drive', styleMix: null, engine: 'groove', feelId: null, useSampler: false, range: Object.assign({}, RANGE_DEFAULT['bass-guitar']),
     synthGuitarTemplates: false, pump: 0, resonance: null, drive: null,
     sections: {}, bars: [], loops: [], customTemplates: [], profiles: [],
     tap: { grid: '16n', latencyMs: 0, mode: 'asPlayed', loopBars: 1 },
@@ -5106,6 +5447,21 @@ function bassContext(d, proj) {
   };
   ctx.lastChord = (i) => { for (let k = i; k >= 0; k--) { const s = ctx.segs(k); if (s) return s[s.length - 1].chord; } return null; };
   ctx.firstChord = (i) => { for (let k = i; k < ctx.bars; k++) { const s = ctx.segs(k); if (s) return s[0].chord; } return null; };
+  // davul kick'leri (bas ızgarasında 16'lık adım) ve vokal melodisi: groove motoru bunlara bakar
+  ctx.kicks = (i) => {
+    const L = C.drumLoopForBar && proj && proj.drums ? C.drumLoopForBar(proj, d, i + 1) : null;
+    if (!L || !L.K) return null;
+    const out = [], per = g.barQ / L.K.length;
+    for (let j = 0; j < L.K.length; j++) {
+      if (L.K[j] !== 'x' && L.K[j] !== 'X') continue;
+      const s = Math.round((j * per) / STEP_Q);
+      if (s >= 0 && s < steps && !out.includes(s)) out.push(s);
+    }
+    return out;
+  };
+  const vocal = (d.notes || []).filter((n) => n.effMidi != null && n.q1 > n.q0).sort((a, b) => a.q0 - b.q0);
+  ctx.melodyPc = (q) => { for (const n of vocal) { if (n.q0 > q + 1e-6) break; if (q < n.q1 - 1e-6) return mod12(n.effMidi); } return null; };
+  ctx.melodyCount = (i) => vocal.filter((n) => n.q0 >= i * g.barQ - 1e-6 && n.q0 < (i + 1) * g.barQ - 1e-6).length;
   void byBar;
   return ctx;
 }
@@ -5249,10 +5605,12 @@ function pickTemplate(track, prof_, type, meter, energy, rng, o = {}) {
   const id = pickW(rng, entries);
   return cand.find((t) => t.id === id) || cand[0];
 }
+const grooveOn = (track, ctx) => !!Bass.Groove && Bass.Groove.active(track, ctx);
 // bölümlerin 4 ölçülük cümleleri: A, A, A', B — cümle düzeyinde rastgele akış (tohum, bölüm, cümle no) → ölçüler tek tek yeniden hesaplanabilir
 function planMotifs(track, ctx) {
   const type = track.instrumentType, prof_ = activeProfile(track), meter = ctx.meter;
   const plan = new Array(ctx.bars).fill(null);
+  if (grooveOn(track, ctx)) return plan; // groove motoru ölçüleri kendisi planlar
   let prevFamily = null, prevEnergy = null;
   for (const sec of ctx.secs) {
     const set = track.sections[sec.id]; if (!set) continue;
@@ -5345,7 +5703,7 @@ function buildBarNotes(env) {
   const lastSeg = segs[segs.length - 1];
   const nextDiffers = !!nextChord && !sameChord(lastSeg.chord, nextChord);
   // bölümün son ölçüsü (ya da sabit öncül isteği) her zaman bir sonraki köke öncül ile biter
-  if ((lastBarOfSection && nextChord && !ped) || env.forcePickup) slots = withPickup(slots, steps).map((s) => (s.role === 'pickup' && !s.sr ? Object.assign(s, { sr: 'pickup' }) : s));
+  if ((lastBarOfSection && nextChord && !ped && !env.noPickup) || env.forcePickup) slots = withPickup(slots, steps).map((s) => (s.role === 'pickup' && !s.sr ? Object.assign(s, { sr: 'pickup' }) : s));
   const notes = [], warnings = [];
   let prev = env.prevMidi ?? null, prevRole = 'root';
   const nextRoot = nextChord ? homeRoot(chordInfo(nextChord).bassPc, center, range) : null;
@@ -5424,7 +5782,7 @@ function buildBarNotes(env) {
   // bölümün ilk ölçüsü: çapa bir adım uzun tutulur (sonraki onset izin veriyorsa)
   if (firstBarOfSection && notes.length) {
     const a = notes[0];
-    if (a.startBeat === 0 && (!notes[1] || notes[1].startBeat >= a.durationBeats + STEP_Q - 1e-9)) a.durationBeats += STEP_Q;
+    if (a.startBeat === 0 && (!notes[1] || notes[1].startBeat >= a.durationBeats + STEP_Q - 1e-9) && (!tpl.groove || a.durationBeats + STEP_Q <= ctx.barQ + 1e-9)) a.durationBeats += STEP_Q;
   }
   return { notes, warnings };
 }
@@ -5468,11 +5826,17 @@ function applyFill(env, res) {
 const noteKey = (n) => `${n.startBeat}|${n.durationBeats}|${n.midi}`;
 const barKey = (b) => b.notes.map(noteKey).join(';');
 // ölçü imzası: akorlar, bölüm anahtarı, ölçü ve bir sonraki ölçünün ilk akoru (öncül için) — değişirse "kirli"
+// groove: tür ve o ölçüdeki kick'ler imzaya girer; davul loop'u ya da tür değişince kilitsiz ölçüler yeniden hesaplanır
+function grooveSig(ctx, track, i) {
+  if (!grooveOn(track, ctx)) return '';
+  const k = ctx.kicks ? ctx.kicks(i) : null;
+  return 'G' + Bass.Groove.feelFor(track, ctx).id + ':' + (k ? k.join('.') : '-');
+}
 function barSig(ctx, track, i) {
   const segs = ctx.segs(i), sec = ctx.secOf(i);
   const nx = ctx.firstChord(i + 1), pv = ctx.lastChord(i - 1);
   const f = (c) => (c ? `${mod12(c.root)}${c.q}/${c.bass ?? ''}` : '-');
-  return [ctx.meter, sec ? `${sec.id}:${sec.tonic}:${sec.mode}:${i + 1 === sec.endBar ? 'E' : ''}${i + 1 === sec.startBar ? 'S' : ''}` : '-', segs ? segs.map((s) => `${s.s0}-${s.s1}:${f(s.chord)}`).join(',') : '-', f(nx), f(pv), track.instrumentType, track.range.low + ':' + track.range.high].join('|');
+  return [ctx.meter, sec ? `${sec.id}:${sec.tonic}:${sec.mode}:${i + 1 === sec.endBar ? 'E' : ''}${i + 1 === sec.startBar ? 'S' : ''}` : '-', segs ? segs.map((s) => `${s.s0}-${s.s1}:${f(s.chord)}`).join(',') : '-', f(nx), f(pv), track.instrumentType, track.range.low + ':' + track.range.high, grooveSig(ctx, track, i)].join('|');
 }
 
 // bir ölçüyü üretir (planlı); locked/loop ölçüler atlanır. opts.free: kendi akışından şablon + roller seç (yeniden zar)
@@ -5485,9 +5849,12 @@ function generateBar(track, ctx, i, motifs, opts = {}) {
   const hyp = secSet.hypnotic && bar.rerollCount === 0 && !opts.free && !opts.recipe; // hipnotik: her ölçüde aynı akış → birebir tekrar
   const rng = hyp ? rngFor(track.seed, 'hyp', sec ? sec.id : '_none', salt) : rngFor(track.seed, 'bar', i, bar.rerollCount, salt);
   const idx = tplIndex(track);
-  let tpl, prs, kind = 'free';
+  let tpl, prs, kind = 'free', groove = null;
   let plan = motifs && motifs[i];
-  if (bar.source === 'tapped' && bar.recipe && bar.recipe.templateId && idx.get(bar.recipe.templateId)) {
+  if (!opts.recipe && !(bar.source === 'tapped' && bar.recipe && bar.recipe.templateId && idx.get(bar.recipe.templateId)) && grooveOn(track, ctx)) {
+    groove = Bass.Groove.plan(track, ctx, i, { secSet, sec, bar, variant: bar.rerollCount + salt });
+    tpl = groove.tpl; prs = groove.prs; kind = 'groove'; plan = null;
+  } else if (bar.source === 'tapped' && bar.recipe && bar.recipe.templateId && idx.get(bar.recipe.templateId)) {
     tpl = idx.get(bar.recipe.templateId); prs = drawRoles(track, prof_, type, tpl, energy, rng); kind = 'tapped';
   } else if (opts.recipe) {
     tpl = null; kind = 'recipe';
@@ -5508,12 +5875,12 @@ function generateBar(track, ctx, i, motifs, opts = {}) {
   // A' çeşitlemesi: öncül eklenir
   const nextC = ctx.firstChord(i + 1), curLast = ctx.lastChord(i);
   let forcePickup = !!(plan && plan.pickup && kind !== 'free' && !opts.recipe && (!secSet.hypnotic || (nextC && curLast && !sameChord(nextC, curLast))));
-  const env = { track, ctx, i, rng, secSet, sec, tpl, slots, roles, energy, prevMidi: opts.prevMidi, nextFirst: opts.nextFirst, forcePickup };
+  const env = { track, ctx, i, rng, secSet, sec, tpl, slots, roles, energy, prevMidi: opts.prevMidi, nextFirst: opts.nextFirst, forcePickup, noPickup: !!(groove && groove.noPickup) };
   let res = buildBarNotes(env);
   // dolgu: cümle sonu (4. ölçü ya da bölümün son ölçüsü), bölüm izin veriyor, pedal yok
   const pos = sec ? (i + 1 - sec.startBar) % 4 : 0, phraseEnd = pos === 3 || (sec && i + 1 === sec.endBar);
   const ped = pedalFor(bar, secSet);
-  if (phraseEnd && secSet.fills && !ped && !opts.noFill && !opts.recipe && rng() < 0.15 + 0.5 * energy) applyFill(env, res);
+  if (!groove && phraseEnd && secSet.fills && !ped && !opts.noFill && !opts.recipe && rng() < 0.15 + 0.5 * energy) applyFill(env, res);
   bar.templateId = tpl.id; bar.energy = energy; bar.sectionId = sec ? sec.id : null; bar.warnings = res.warnings;
   bar.notes = res.notes;
   bar.recipe = { templateId: tpl.id, slots: slots.map((s) => ({ step: s.step, len: s.len, pr: s.pr, sr: s.sr, role: s.role, octave: s.octave, ghost: s.ghost, vel: s.vel, accent: s.accent, glide: s.glide, gate: s.gate, degree: s.degree })) };
@@ -5533,6 +5900,7 @@ function triple(track, i) { // i, i-1, i-2 aynı notalar mı (kilit / döngü / 
   return k === barKey(b[i - 1]) && k === barKey(b[i - 2]);
 }
 function noTriple(track, ctx, i, motifs, opts) {
+  if (grooveOn(track, ctx)) return; // groove: aynı akor + aynı bölüm = aynı hat (tekrar bilinçli)
   const sec = ctx.secOf(i), secSet = track.sections[sec ? sec.id : '_none'];
   if (secSet && secSet.hypnotic) return;
   const bad = () => [i, i + 1, i + 2].some((e) => track.bars[e] && !track.bars[e].locked && track.bars[e].source !== 'loop' && triple(track, e) && ![e, e - 1, e - 2].some((x) => isFixed(track.bars[x] || {}) && x !== i));
@@ -5682,6 +6050,12 @@ function bassReroll(track, ctx, i) {
 // yoğunlaştır / seyrekleştir: ailedeki komşu şablona geç
 function bassDensity(track, ctx, i, dir) {
   const b = track.bars[i]; if (!b || b.locked || b.source === 'loop') return false;
+  if (grooveOn(track, ctx) && String(b.templateId).startsWith('groove:')) { // groove: bir kova yukarı / aşağı
+    b.densityBias = clamp((b.densityBias || 0) + (dir > 0 ? 1 : -1), -2, 2);
+    generateBar(track, ctx, i, null, { prevMidi: prevNote(track, i), nextFirst: nextFixedFirst(track, i) });
+    applyTies(track, ctx, i - 1, i + 1); applyLoops(track, ctx);
+    return true;
+  }
   const idx = tplIndex(track), tpl = idx.get(b.templateId); if (!tpl) return false;
   const list = templatesFor(track, ctx.meter, track.instrumentType).concat(tpl.custom ? [tpl] : []);
   const nb = dir > 0 ? siblingUp(list, tpl) : siblingDown(list, tpl);
@@ -5932,6 +6306,199 @@ const Bass = {
   bassEvents, filterAutomation, cutoffHz, newHistory, historyPush, historyUndo, historyRedo, bassMidi, noteKey, barKey, nearestPc, foldInto, homeRoot,
 };
 Object.assign(C, { Bass });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+// ---------------------------------------------------------------- BAS GROOVE: türe ve şarkıya bağlı, rastgelesiz bas hattı
+// DOM'suz; Core.Bass'e eklenir (build'de bass.js'in ardından). Zar yok: bir ölçünün ritmi ve perdeleri şunlardan çıkar:
+//   1) türün elle yazılmış desenleri (enerji kovasına göre: low / mid / high),
+//   2) o ölçüde çalan davul loop'unun kick konumları (desen kick'e en iyi uyana seçilir, kaçan kick'e vuruş eklenir),
+//   3) akor izi (kök, beşli, oktav; akor değişiminde öncül yalnızca cümle sonunda),
+//   4) vokal melodisi (çakışan perde → çakışmayan akor sesi).
+// Aynı bölümde aynı akor aynı çalınır; çeşitleme yalnızca "zar" (yeniden üret) ve yoğunluk düğmeleriyle gelir.
+(function (root) {
+const C = root.Core, B = C.Bass;
+const { clamp, mod12 } = C;
+const STEP_Q = B.STEP_Q;
+
+// ---------------------------------------------------------------- 1) DESENLER (1 karakter = 16'lık adım)
+// R kök · 5 beşli · 8 oktav · 3 üçlü · . önceki notayı uzat · _ sus. sus: sürekli (uzun nota) aile — kick'e vuruş eklenmez, öncül almaz.
+const BANK = {
+  '4/4': {
+    whole: { p: 'R...............', sus: true, label: 'uzun nota' },
+    halves: { p: 'R.......R.......', sus: true, label: 'yarımlar' },
+    halves5: { p: 'R.......5.......', sus: true, label: 'kök, beşli' },
+    dotted: { p: 'R.....R.....R...', label: 'noktalı çeyrekler' },
+    push: { p: 'R.....R.R.......', label: 'itme (1, 2\'nin ve\'si, 3)' },
+    q: { p: 'R...R...R...R...', label: 'çeyrekler' },
+    q5: { p: 'R...R...R...5...', label: 'çeyrekler, 4\'te beşli' },
+    k13: { p: 'R.......R.R.....', label: 'kick\'le: 1, 3, 3\'ün ve\'si' },
+    sync: { p: 'R..R....R..R....', label: 'senkop (1, 1a, 3, 3a)' },
+    sync332: { p: 'R..R....R..R..R.', label: '3+3+2 itme' },
+    e8: { p: 'R.R.R.R.R.R.R.R.', label: 'sekizlikler' },
+    'e8-5': { p: 'R.R.R.R.R.R.5.R.', label: 'sekizlikler, 4\'te beşli' },
+    'e8-oct': { p: 'R.8.R.8.R.8.R.8.', label: 'kök-oktav sekizlikler' },
+    pp1: { p: 'R..R..R.R..R..5.', label: 'hook (3-3-2)' },
+    off: { p: '__R.__R.__R.__R.', label: 'offbeat', dodge: true },
+    arp: { p: 'R.5.8.5.R.5.8.5.', label: 'arpej kök-beşli-oktav' },
+    s16: { p: 'RR8RRR8RRR8RRR8R', label: '16\'lık koşu', accent: true },
+    acid: { p: 'R.RR.R8.R.RR.R8.', label: 'acid', accent: true },
+  },
+  '3/4': {
+    W1: { p: 'R...........', sus: true, label: 'ölçüde bir nota' },
+    W13: { p: 'R.......5...', label: '1\'de kök, 3\'te beşli' },
+    W123: { p: 'R...R...R...', label: 'her vuruşta' },
+    W8: { p: 'R.R.R.R.R.R.', label: 'sekizlikler' },
+  },
+  '6/8': {
+    S1: { p: 'R...........', sus: true, label: 'ölçüde bir nota' },
+    Sdot: { p: 'R.....R.....', label: 'noktalı çeyrekler' },
+    Sdot5: { p: 'R.....5.....', label: 'kök, beşli' },
+    S8: { p: 'R.R.R.R.R.R.', label: 'sekizlikler' },
+  },
+};
+const parsed = new Map();
+function parsePattern(meter, name) {
+  const key = meter + '|' + name;
+  if (parsed.has(key)) return parsed.get(key);
+  const def = BANK[meter][name], pat = def.p, on = [];
+  for (let s = 0; s < pat.length; s++) {
+    const ch = pat[s];
+    if (ch === '.' || ch === '_') continue;
+    let len = 1; while (pat[s + len] === '.') len++;
+    on.push({ step: s, len, ch });
+  }
+  const out = Object.assign({ name, onsets: on }, def);
+  parsed.set(key, out);
+  return out;
+}
+
+// ---------------------------------------------------------------- 2) TÜRLER: enerji kovasına göre aday desenler (öncelik sırasıyla)
+// gate: çalan notaların kapısı (yoksa profil / synth varsayılanı); approach:false → sürekli türlerde öncül yok
+const FEELS = {
+  'dream-pop': { name: 'Dream pop', bands: { low: ['whole'], mid: ['whole', 'halves'], high: ['halves', 'q'] }, approach: false },
+  'indie-pop': { name: 'Indie pop', bands: { low: ['halves'], mid: ['k13', 'sync', 'dotted', 'q'], high: ['e8', 'k13', 'e8-5'] } },
+  'electro-pop': { name: 'Electro-pop', bands: { low: ['halves'], mid: ['push', 'sync', 'off'], high: ['off', 'e8-oct', 'k13'] }, gate: 0.75 },
+  'alt-rock': { name: 'Alt rock', bands: { low: ['halves'], mid: ['k13', 'e8'], high: ['e8', 'e8-5', 'sync332'] }, gate: 0.9 },
+  'indie-rock': { name: 'Indie rock', bands: { low: ['halves'], mid: ['q', 'e8'], high: ['e8-5', 'e8', 'pp1'] } },
+  'post-punk': { name: 'Post-punk', bands: { low: ['q'], mid: ['e8', 'pp1'], high: ['e8-oct', 'pp1', 'e8-5'] }, gate: 0.85 },
+  synthwave: { name: 'Synthwave', bands: { low: ['q'], mid: ['e8', 'e8-oct'], high: ['e8-oct', 'arp', 's16'] }, gate: 0.6 },
+  darkwave: { name: 'Darkwave', bands: { low: ['whole', 'halves'], mid: ['e8', 'halves'], high: ['e8', 's16'] }, gate: 0.65 },
+  'alternative-pop': { name: 'Alternative pop', bands: { low: ['whole', 'halves'], mid: ['k13', 'halves', 'dotted'], high: ['dotted', 'push', 'sync'] } },
+  'pop-rock': { name: 'Pop rock', bands: { low: ['halves'], mid: ['k13', 'sync', 'e8'], high: ['e8', 'sync332', 'e8-5'] } },
+  akustik: { name: 'Akustik', bands: { low: ['whole'], mid: ['halves', 'halves5'], high: ['q', 'halves5'] }, approach: false },
+  balad: { name: 'Balad', bands: { low: ['whole'], mid: ['halves'], high: ['halves', 'dotted'] }, approach: false },
+  synthpop: { name: 'Synthpop', bands: { low: ['q'], mid: ['off', 'e8'], high: ['off', 'e8-oct', 'arp'] }, gate: 0.7 },
+  'trip-hop': { name: 'Trip hop', bands: { low: ['whole', 'halves'], mid: ['dotted', 'push', 'halves'], high: ['push', 'dotted', 'sync'] }, gate: 0.97 },
+  'dans-elektronik': { name: 'Dans / Elektronik', bands: { low: ['q'], mid: ['off', 'arp'], high: ['s16', 'acid', 'off'] }, gate: 0.6 },
+  vals: { name: 'Vals', meter: '3/4', bands: { low: ['W1'], mid: ['W13', 'W1'], high: ['W123', 'W13'] } },
+  'balad-68': { name: '6/8 Balad', meter: '6/8', bands: { low: ['S1'], mid: ['Sdot', 'S1'], high: ['Sdot', 'S8'] } },
+};
+for (const f of Object.values(FEELS)) f.meter = f.meter || '4/4';
+const METER_DEFAULT = { '3/4': 'vals', '6/8': 'balad-68' };
+const PROFILE_FEEL = { 'post-punk-drive': 'post-punk', 'darkwave-pulse': 'darkwave', 'synthwave-roll': 'synthwave' };
+const BUILTIN_PROFILE = (id) => id == null || B.BUILTIN_PROFILES.some((p) => p.id === id);
+
+// Grup motoru bu iz için geçerli mi? (2/4 gibi deseni olmayan ölçüler, öğrenilmiş profiller ve karışımlar eski motorda kalır)
+function active(track, ctx) {
+  return track.engine !== 'legacy' && !!BANK[ctx.meter] && !track.styleMix && BUILTIN_PROFILE(track.styleProfileId);
+}
+function feelFor(track, ctx) {
+  if (ctx.meter !== '4/4') { const id = METER_DEFAULT[ctx.meter]; return { id, def: FEELS[id] }; }
+  let id = track.feelId && FEELS[track.feelId] && FEELS[track.feelId].meter === '4/4' ? track.feelId : null;
+  if (!id && track.styleProfileId && PROFILE_FEEL[track.styleProfileId]) id = PROFILE_FEEL[track.styleProfileId];
+  if (!id && ctx.proj && ctx.proj.pack && FEELS[ctx.proj.pack.id] && FEELS[ctx.proj.pack.id].meter === '4/4') id = ctx.proj.pack.id;
+  if (!id) id = track.instrumentType === 'synth' ? 'synthpop' : 'pop-rock';
+  return { id, def: FEELS[id] };
+}
+
+// ---------------------------------------------------------------- 3) KOVA VE DESEN SEÇİMİ
+const bandOf = (e) => (e < 0.34 ? 'low' : e < 0.7 ? 'mid' : 'high');
+const FAMILY_BAND = { drone: 'low', walk: 'mid', drive: 'high', roll: 'high' };
+// kovayı bölümün ortalama enerjisi belirler (faz biçimi hariç): bölüm içinde ölçüden ölçüye desen değişmez
+function bandFor(secSet, bias) {
+  if (secSet.templateFamily && FAMILY_BAND[secSet.templateFamily]) return FAMILY_BAND[secSet.templateFamily];
+  const mean = ((secSet.energyStart ?? 0.5) + (secSet.energyEnd ?? 0.5)) / 2;
+  return bandOf(clamp(mean + ((secSet.density ?? 0.5) - 0.5) * 0.6 + 0.25 * (bias || 0), 0, 1));
+}
+// desenin kick'e uyumu: kilitli desenler kick'lerin kaçını kapsadığına, offbeat desenler kick'ten ne kadar kaçındığına bakar
+function fit(pat, K, index) {
+  const O = pat.onsets.map((o) => o.step), bonus = -0.15 * index;
+  if (!K || !K.length) return bonus;
+  const hit = O.filter((s) => K.includes(s)).length;
+  if (pat.dodge) return 3 * (1 - hit / O.length) * Math.min(1, (K.length - 1) / 3) + bonus;
+  if (pat.sus) return 1.5 * hit - 0.3 * (O.length - hit) + bonus;
+  return 3 * (hit / K.length) - (O.length - hit) / O.length + bonus;
+}
+function choosePattern(feel, ctx, band, K, variant, busy) {
+  const meter = ctx.meter, names = feel.def.bands[band].filter((n) => BANK[meter][n]);
+  let cands = names.map((n, k) => ({ pat: parsePattern(meter, n), index: k }));
+  if (busy) { const calm = cands.filter((c) => c.pat.onsets.length <= 8); if (calm.length) cands = calm; }
+  const ranked = cands.map((c) => ({ pat: c.pat, score: fit(c.pat, K, c.index) })).sort((a, b) => b.score - a.score);
+  // 0: davula en iyi uyan; zar (variant ≥ 1): sıradaki adaylar — hepsi o türün o enerjideki desenleri, kick'e yine vuruş eklenir
+  return ranked[((variant % ranked.length) + ranked.length) % ranked.length].pat;
+}
+
+// ---------------------------------------------------------------- 4) ÖLÇÜ PLANI
+const PR = { R: 'root', 5: 'fifth', 8: 'octave', 3: 'third' };
+const clashes = (bassPc, melPc) => { const ic = mod12(bassPc - melPc); return ic === 1 || ic === 11; };
+// kick'e vuruş ekle: desende olmayan kick adımları (en çok 3); önceki nota o adımda biter, yeni nota sonraki vuruşa kadar sürer
+function withKicks(onsets, K, steps) {
+  const out = onsets.map((o) => Object.assign({}, o));
+  let added = 0;
+  for (const k of K) {
+    if (added >= 3 || k <= 0 || k >= steps || out.some((o) => o.step === k)) continue;
+    const prev = out.filter((o) => o.step < k).pop();
+    if (prev && prev.step + prev.len > k) prev.len = k - prev.step;
+    out.push({ step: k, len: 1, ch: 'R', kick: true });
+    added++;
+  }
+  out.sort((a, b) => a.step - b.step);
+  out.forEach((o, i) => { if (o.kick) o.len = Math.min(4, (out[i + 1] ? out[i + 1].step : steps) - o.step); });
+  return out;
+}
+function plan(track, ctx, i, o) {
+  const { secSet, sec, bar } = o, meter = ctx.meter, steps = ctx.steps;
+  const feel = feelFor(track, ctx);
+  const band = bandFor(secSet, bar ? bar.densityBias : 0);
+  const K = ctx.kicks ? ctx.kicks(i) : null;
+  const busy = ctx.melodyCount ? ctx.melodyCount(i) >= 10 : false;
+  const pat = choosePattern(feel, ctx, band, K, o.variant || 0, busy);
+  let onsets = pat.onsets;
+  if (K && K.length && !pat.sus && !pat.dodge && band !== 'low') onsets = withKicks(onsets, K, steps);
+  const segs = ctx.segs(i);
+  const segAt = (s) => (segs ? segs.find((x) => s >= x.s0 && s < x.s1) || segs[segs.length - 1] : null);
+  const nextChord = ctx.firstChord(i + 1), lastChord = segs ? segs[segs.length - 1].chord : null;
+  const pos = sec ? (i + 1 - sec.startBar) : 0;
+  const phraseEnd = !!sec && (pos % 4 === 3 || i + 1 === sec.endBar);
+  const approach = phraseEnd && feel.def.approach !== false && !pat.sus && !secSet.hypnotic && !!nextChord && !!lastChord && !B.sameChord(lastChord, nextChord);
+  const isSynth = track.instrumentType === 'synth';
+  const lastIdx = onsets.length - 1;
+  const slots = [], prs = [];
+  onsets.forEach((on, k) => {
+    const seg = segAt(on.step), ci = seg ? B.chordInfo(seg.chord) : null;
+    const segStart = !!seg && on.step === seg.s0;
+    let letter = on.ch;
+    // vokal melodisiyle yarım ton çakışan akor dışı olmayan sesler yerine çakışmayan akor sesi
+    if (ci && ctx.melodyPc && !segStart && on.step !== 0) {
+      const mel = ctx.melodyPc(i * ctx.barQ + on.step * STEP_Q);
+      const pcOf = { R: ci.bassPc, 5: ci.fifthPc, 8: ci.bassPc, 3: ci.thirdOk ? ci.thirdPc : ci.fifthPc };
+      if (mel != null && clashes(pcOf[letter], mel)) letter = ['R', '5', '8'].find((l) => !clashes(pcOf[l], mel)) || letter;
+    }
+    const kickHere = !!K && K.includes(on.step);
+    const pick = approach && k === lastIdx && on.step >= steps - 4;
+    const slot = { step: on.step, len: on.len, sr: pick ? 'pickup' : on.step === 0 ? 'anchor' : kickHere || on.step % 4 === 0 ? 'strong' : 'weak' };
+    const gate = pat.sus ? 0.98 : feel.def.gate;
+    if (gate != null && isSynth) slot.gate = gate; else if (gate != null && !pat.sus) slot.gate = Math.min(1, gate + 0.05);
+    if (pat.sus && !isSynth) slot.gate = 1;
+    if (isSynth && pat.accent && on.step % 4 === 0) slot.accent = true;
+    slots.push(slot);
+    prs.push(pick ? 'approach-d' : PR[letter] || 'root');
+  });
+  const tpl = { id: `groove:${feel.id}:${pat.name}`, name: `${feel.def.name} · ${pat.label}`, family: band === 'low' ? 'drone' : band === 'mid' ? 'walk' : 'drive', meter, steps, window: [0, 1], suits: ['bass-guitar', 'synth'], slots, groove: true };
+  return { tpl, prs, noPickup: !!pat.sus || feel.def.approach === false || !!secSet.hypnotic, band, pattern: pat.name };
+}
+
+Object.assign(B, { Groove: { BANK, FEELS, METER_DEFAULT, PROFILE_FEEL, active, feelFor, bandFor, choosePattern, plan, parsePattern } });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 // ---------------------------------------------------------------- BAS SES MOTORU: Web Audio sentezleyici (BassInstrument arayüzü) + örnekleyici
@@ -6660,6 +7227,21 @@ function gateEvents(events, proj, d, layer) {
   if (events.fxTable) gated.fxTable = events.fxTable;
   return gated;
 }
+// Bir ölçüde gerçekten çalan davul loop'u (bas bunun kick'ine kilitlenir); davul kapalıysa, ölçüde susuyorsa ya da loop bilinmiyorsa null.
+// "auto" loop'u uygulama çözer (C.autoDrumLoop); çekirdek tek başına çalışırken bilinmez.
+function drumLoopForBar(proj, d, bar) {
+  const ds = proj.drums || {};
+  if (!ds.on || bar < (ds.startBar || 1) || !d || !d.sections) return null;
+  const sections = proj.sections || [];
+  const gateSection = d.sections.find((s) => bar >= s.startBar && bar <= s.endBar);
+  if (!effectiveCell(proj, d, gateSection?.id, 'drums')) return null;
+  const section = d.sections.find((s) => !s.implicit && bar >= s.startBar && bar <= s.endBar);
+  const rootId = section ? (C.linkedRoot ? C.linkedRoot(proj, d, section.id) : section.id) : null;
+  const a = rootId ? sections.find((s) => s.id === rootId)?.arr?.drums : undefined;
+  if (a === 'off') return null;
+  const byId = (id) => C.DRUM_LOOPS.find((l) => l.id === id && l.meter === proj.settings.meter) || null;
+  return (a && byId(a)) || (isLastChorus(proj, d, section?.id) ? byId(activePack(proj).drums.alt) : byId(ds.loop) || (C.autoDrumLoop ? C.autoDrumLoop(proj) : null));
+}
 function guitarGroupKey(proj, d, id, part) {
   const links = C.resolveLinks?.(proj, d) || {}, sourceId = links[id]?.rootId || id;
   const group = proj.guitar.voiceGroups?.[sourceId];
@@ -6682,7 +7264,8 @@ function arrangedEvents(d, proj, opts = {}) {
   if (wants('guitar') && proj.guitar && (!opts.midi || (proj.guitar.instrument || 'piano') !== 'piano')) {
     const parts = new Map();
     out.guitar = C.guitarEvents(C.guitarSlotsFrom(d), g, (sl) => {
-      const part = C.guitarPartFor(proj.guitar, sl.section, proj, d);
+      const base = C.guitarPartFor(proj.guitar, sl.section, proj, d);
+      const part = C.GuitarGroove && base.groove === true ? C.GuitarGroove.derive(proj, d, sl, base) : base; // groove: bölüm / davul / piyano durumuna göre türetilmiş parti
       const key = guitarGroupKey(proj, d, sl.section, part);
       if (!parts.has(key)) parts.set(key, part);
       return parts.get(key);
@@ -6709,7 +7292,7 @@ function arrangedEvents(d, proj, opts = {}) {
   if (proj.matrix && proj.matrix.enabled !== false) for (const layer of layers) out[layer] = gateEvents(out[layer], proj, d, layer);
   return out;
 }
-Object.assign(C, { arrangedEvents, matrixTemplate, setMatrixEnabled, migrateMatrix, effectiveCell, effectiveLayers, guitarGroupKey });
+Object.assign(C, { arrangedEvents, matrixTemplate, setMatrixEnabled, migrateMatrix, effectiveCell, effectiveLayers, guitarGroupKey, drumLoopForBar });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 // Tür paketleri: yalnızca mevcut motor ayarları; tempo ve ölçü projeye aittir.
@@ -6758,6 +7341,8 @@ const PACKS = freeze([
   pack('synthpop', 'Synthpop', [105, 135], 'four', 'pulse8', 'synth-arp', ['plain8', 'strum', 'clean', 'normal', 0, 0, .2, false], ['synth', 'Synth saw', 'drive', .8], template('piano', 'piano bass')),
   // Davul ve bas girişi, nakaratta akor katmanı.
   pack('dans-elektronik', 'Dans / Elektronik', [120, 135], 'four', 'ebm', 'synth-chord', ['plain8', 'strum', 'clean', 'normal', 0, 0, .2, false], ['synth', 'Acid squelch', 'roll', .95], template('bass drums', 'bass drums')),
+  // Ağır boom-bap, derin sub bas ve sisli piyano; gitar gürültülü arpejle kıtada bekler, nakaratta açılır.
+  pack('trip-hop', 'Trip hop', [60, 95], 'boombap', 'ht-clap', 'piano-chord', ['plain8', 'arpeggio', 'clean', 'letRing', .2, .3, .5], ['synth', 'Warm sub', 'drone', .4], template('piano guitar', 'piano bass drums')),
   // Vals kıtası hafif, nakaratı tam grup.
   pack('vals', 'Vals', [80, 110], 'w-basic', 'w-ballad', 'piano-arp', ['waltz', 'strum', 'clean', 'normal', 0, 0, .25], ['guitar', 'Dark pick', 'drone', .2], template('piano guitar', 'piano guitar bass'), '3/4'),
   // Noktalı çeyrek BPM; kıtada davulsuz 6/8.
@@ -6812,24 +7397,25 @@ function applyPack(proj, d, packId, opts = {}) {
     if (q.guitar.parts._all?.locked) warnings.push('Kilitli gitar partisi korundu');
     else q.guitar.parts._all = { ...C.defaultGuitarPart(q.settings.meter), ...clone(p.guitar), pattern: clone(C.GUITAR_PATTERNS.find((g) => g.id === p.guitar.pattern)) };
   }
-  if (!locks.bass) {
-    const t = q.bass ||= B.defaultBassTrack(), b = p.bass;
-    Object.assign(t, { enabled: true, instrumentType: b.instrumentType === 'guitar' ? 'bass-guitar' : 'synth', instrumentPreset: b.preset, styleProfileId: b.profile, styleMix: null, pump: b.pump, useSampler: false });
-    const ctx = B.bassContext(d, q);
-    B.ensureBars(t, ctx);
-    const retained = t.bars.filter((bar) => bar.locked || t.sections[bar.sectionId]?.locked).map(clone);
-    for (const s of d.sections) if (!t.sections[s.id].locked) t.sections[s.id] = { ...B.defaultBassSection(s.typeNorm, t.instrumentType), templateFamily: b.templateFamily, density: b.density };
-    if (retained.length || Object.values(t.sections).some((s) => s.locked)) warnings.push('Kilitli bas ölçüleri ve bölüm ayarları korundu');
-    for (const bar of retained) t.bars[bar.index].locked = true;
-    B.bassGenerateAll(t, ctx);
-    for (const bar of retained) t.bars[bar.index] = bar;
-  }
+  // matris ve paket kimliği önce: bas, hangi bölümde hangi davul loop'unun çaldığını (kick'leri) buna göre görür
   q.matrix ||= { rows: {} }; q.matrix.rows ||= {}; q.matrix.enabled = true; q.pack.id = p.id;
   for (const s of d.sections) {
     const r = q.matrix.rows[s.id] ||= {};
     for (const l of layers) r[l] = locks[l] ? prior[s.id][l] : null;
   }
   for (const r of Object.values(q.matrix.rows)) for (const l of layers) if (!locks[l]) r[l] = null;
+  if (!locks.bass) {
+    const t = q.bass ||= B.defaultBassTrack(), b = p.bass;
+    Object.assign(t, { enabled: true, instrumentType: b.instrumentType === 'guitar' ? 'bass-guitar' : 'synth', instrumentPreset: b.preset, styleProfileId: b.profile, styleMix: null, pump: b.pump, useSampler: false, engine: 'groove', feelId: p.id }); // groove: ritim ve perde türün desenlerinden, davulun kick'inden ve akorlardan gelir
+    const ctx = B.bassContext(d, q);
+    B.ensureBars(t, ctx);
+    const retained = t.bars.filter((bar) => bar.locked || t.sections[bar.sectionId]?.locked).map(clone);
+    for (const s of d.sections) if (!t.sections[s.id].locked) t.sections[s.id] = { ...B.defaultBassSection(s.typeNorm, t.instrumentType), templateFamily: B.Groove.active(t, ctx) ? 'auto' : b.templateFamily, density: b.density };
+    if (retained.length || Object.values(t.sections).some((s) => s.locked)) warnings.push('Kilitli bas ölçüleri ve bölüm ayarları korundu');
+    for (const bar of retained) t.bars[bar.index].locked = true;
+    B.bassGenerateAll(t, ctx);
+    for (const bar of retained) t.bars[bar.index] = bar;
+  }
   Object.assign(proj, q);
   return { warnings, changed: layers.filter((l) => !locks[l]), kept: layers.filter((l) => locks[l]), ...(opts.keepManual ? { manual } : {}) };
 }
@@ -7029,6 +7615,132 @@ function materializeLinksBeforeStructuralChange(proj, d, sectionIds) {
   return { ok: true, warnings };
 }
 Object.assign(C, { freezeChords, unfreezeChords, chordsAreFrozen, rekeyChordChoices, migrateLinks, validateLink, resolveLinks, linkedRoot, captureChordChoices, applyChordChoices, resolveLinkedChords, resolvedBass, linkSection, unlinkSection, materializeLinksBeforeStructuralChange });
+})(typeof window !== 'undefined' ? window : globalThis);
+
+// ---------------------------------------------------------------- BÖLÜM DÜZENLEMELERİ: akorlar ve kilitler yerinde kalır
+// DOM'suz; Core'a eklenir (build'de links.js'in ardından). Akorlar yalnızca bölümlerin içinde üretilir ve bölüm aralığı / tonu akor motorunu
+// etkiler; bu yüzden bir bölümü silmek, birleştirmek, bölmek ya da sınırını kaydırmak akorları değiştirir ve kilitleri götürürdü.
+// Burada her düzenleme: önce o anki akorlar (kilit / sabit / otomatik durumuyla) alınır, bölümler değiştirilir, etkilenen bölümler için
+// akorlar bölüm başına göre "akor seçimi" (chordChoices) olarak yeniden yazılır, kilitler (ölçüye bağlı) olduğu gibi kalır.
+// Seçimler, o bölümde akoru ya da notayı elle düzenleyene kadar geçerlidir (links.js ile aynı sözleşme).
+(function (root) {
+const C = root.Core;
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const byStart = (a, b) => a.startBar - b.startBar;
+const fail = (reason) => ({ ok: false, reason });
+
+// d: düzenlemeden önceki türetme (S.d); mutate: proj.sections üzerinde düzenleme. Dönüş: { snap, affected: [bölüm kimlikleri] }
+function keepChordsAcross(proj, d, mutate) {
+  const snap = (d.chords || []).map((c) => ({ bar: c.bar, half: c.half || 0, chord: clone(c.chord), state: c.locked ? 'lock' : c.pinned ? 'pin' : 'auto' }));
+  const before = new Map(proj.sections.map((s) => [s.id, s.startBar + ':' + s.endBar]));
+  mutate();
+  proj.sections.sort(byStart);
+  const live = proj.sections.length ? proj.sections : [{ id: '_all', startBar: 1, endBar: d.bars }];
+  const affected = live.filter((s) => before.get(s.id) !== s.startBar + ':' + s.endBar);
+  const liveIds = new Set(live.map((s) => s.id)), affIds = new Set(affected.map((s) => s.id));
+  proj.chordChoices = (proj.chordChoices || []).filter((c) => liveIds.has(c.sectionId) && !affIds.has(c.sectionId));
+  for (const s of affected) {
+    for (const c of snap) {
+      if (c.bar < s.startBar || c.bar > s.endBar) continue;
+      proj.chordChoices.push(Object.assign({ sectionId: s.id, relBar: c.bar - s.startBar, half: c.half, chord: clone(c.chord), state: c.state }, proj.preserveChords ? { source: 'freeze' } : {}));
+    }
+  }
+  return { count: snap.length, affected: affected.map((s) => s.id) };
+}
+const keyOf = (d, id) => { const s = d.sections.find((x) => x.id === id); return s && s.tonic != null && s.mode ? { tonic: s.tonic, mode: s.mode } : null; };
+const secById = (proj, id) => proj.sections.find((s) => s.id === id);
+// yeni bölüm önceki yalnız-şarkı tonunu devralsın (bölüm yokken saklanan ton)
+const inheritedKey = (proj) => (!proj.sections.length && proj.implicitKey && proj.implicitKey.tonic != null && proj.implicitKey.mode ? { tonic: proj.implicitKey.tonic, mode: proj.implicitKey.mode } : { tonic: null, mode: null });
+
+// bölümün ayarlarını (gitar partisi, matris satırı, bas bölüm ayarı, düzenleme) başka bölüme kopyala
+function copySectionSettings(proj, fromId, toId) {
+  const from = secById(proj, fromId), to = secById(proj, toId);
+  if (from && to && from.arr) to.arr = clone(from.arr);
+  if (proj.guitar && proj.guitar.parts && proj.guitar.parts[fromId]) proj.guitar.parts[toId] = clone(proj.guitar.parts[fromId]);
+  if (proj.matrix && proj.matrix.rows && proj.matrix.rows[fromId]) proj.matrix.rows[toId] = clone(proj.matrix.rows[fromId]);
+  if (proj.bass && proj.bass.sections && proj.bass.sections[fromId]) proj.bass.sections[toId] = clone(proj.bass.sections[fromId]);
+}
+
+// ---------------------------------------------------------------- 1) SİL
+// keepChords (varsayılan): akorlar ve kilitler kalır. Son bölüm silinirse "bölüm yok / tüm şarkı" olur ve ton saklanır (implicitKey);
+// yoksa ölçüleri bitişik bölüme (önce öncekine) katılır. Komşusu olmayan bölüm silinirse ölçülerde akor kalmaz (akor bölüm içinde üretilir).
+function removeSection(proj, d, id, opts = {}) {
+  const sorted = proj.sections.slice().sort(byStart), s = sorted.find((x) => x.id === id);
+  if (!s) return fail('Bölüm bulunamadı.');
+  const prev = sorted.find((x) => x.endBar + 1 === s.startBar), next = sorted.find((x) => x.startBar === s.endBar + 1);
+  const dropLocks = () => { proj.chordLocks = (proj.chordLocks || []).filter((l) => l.bar < s.startBar || l.bar > s.endBar); };
+  if (opts.keepChords === false) {
+    proj.sections = proj.sections.filter((x) => x.id !== id);
+    dropLocks();
+    return { ok: true, mode: 'plain', chords: 0, locks: 0 };
+  }
+  const locks = (proj.chordLocks || []).filter((l) => l.bar >= s.startBar && l.bar <= s.endBar).length;
+  const key = keyOf(d, id);
+  if (sorted.length === 1) {
+    const r = keepChordsAcross(proj, d, () => { proj.sections = []; });
+    proj.implicitKey = key || proj.implicitKey || null;
+    return { ok: true, mode: 'implicit', chords: r.count, locks, key };
+  }
+  if (prev) {
+    keepChordsAcross(proj, d, () => { secById(proj, prev.id).endBar = s.endBar; proj.sections = proj.sections.filter((x) => x.id !== id); });
+    return { ok: true, mode: 'prev', into: prev.name, chords: d.chords.filter((c) => c.bar >= s.startBar && c.bar <= s.endBar).length, locks };
+  }
+  if (next) {
+    keepChordsAcross(proj, d, () => { secById(proj, next.id).startBar = s.startBar; proj.sections = proj.sections.filter((x) => x.id !== id); });
+    return { ok: true, mode: 'next', into: next.name, chords: d.chords.filter((c) => c.bar >= s.startBar && c.bar <= s.endBar).length, locks };
+  }
+  proj.sections = proj.sections.filter((x) => x.id !== id);
+  dropLocks();
+  return { ok: true, mode: 'gap', chords: 0, locks: 0 };
+}
+
+// ---------------------------------------------------------------- 2) BİRLEŞTİR (bitişik iki bölüm; ilkinin adı ve tonu kalır)
+function mergeSections(proj, d, aId, bId) {
+  const a = secById(proj, aId), b = secById(proj, bId);
+  if (!a || !b) return fail('Bölüm bulunamadı.');
+  if (a.endBar + 1 !== b.startBar) return fail('Yalnızca yan yana (bitişik) bölümler birleştirilir.');
+  keepChordsAcross(proj, d, () => { a.endBar = b.endBar; proj.sections = proj.sections.filter((x) => x.id !== bId); });
+  return { ok: true, name: a.name, startBar: a.startBar, endBar: a.endBar };
+}
+
+// ---------------------------------------------------------------- 3) BÖL (bar: ikinci bölümün ilk ölçüsü)
+function splitSection(proj, d, id, bar, newId) {
+  const s = secById(proj, id);
+  if (!s) return fail('Bölüm bulunamadı.');
+  if (!(bar > s.startBar && bar <= s.endBar)) return fail(`Bölmek için imleci bölümün içine koy (ölçü ${s.startBar + 1}–${s.endBar}).`);
+  const secondName = /\d+$/.test(s.name) ? s.name.replace(/\d+$/, (n) => String(+n + 1)) : s.name + ' 2';
+  keepChordsAcross(proj, d, () => {
+    const second = { id: newId, link: null, name: secondName, type: s.type, startBar: bar, endBar: s.endBar, tonic: s.tonic ?? null, mode: s.mode ?? null };
+    if (second.type == null) delete second.type;
+    s.endBar = bar - 1;
+    proj.sections.push(second);
+    copySectionSettings(proj, id, newId);
+  });
+  return { ok: true, first: s.name, second: secondName, bar };
+}
+
+// ---------------------------------------------------------------- 4) ARALIK: komşu bölüm gerekirse kısalır (tamamen kaplanan bölüm hata)
+function setSectionRange(proj, d, id, a, b) {
+  const s = secById(proj, id), lo = Math.min(a, b), hi = Math.max(a, b);
+  if (!s) return fail('Bölüm bulunamadı.');
+  if (!(lo >= 1)) return fail('Ölçü aralığı geçersiz.');
+  const others = proj.sections.filter((x) => x.id !== id);
+  const swallowed = others.find((x) => x.startBar >= lo && x.endBar <= hi);
+  if (swallowed) return fail(`“${swallowed.name}” bölümünü tamamen kaplıyor; önce onu silin ya da birleştirin.`);
+  const inside = others.find((x) => x.startBar < lo && x.endBar > hi);
+  if (inside) return fail(`Aralık “${inside.name}” bölümünün içinde kalıyor; önce onu bölün.`);
+  const trimmed = [];
+  keepChordsAcross(proj, d, () => {
+    for (const x of others) {
+      if (x.startBar < lo && x.endBar >= lo) { x.endBar = lo - 1; trimmed.push(x.name); }
+      else if (x.startBar <= hi && x.endBar > hi) { x.startBar = hi + 1; trimmed.push(x.name); }
+    }
+    s.startBar = lo; s.endBar = hi;
+  });
+  return { ok: true, trimmed, startBar: lo, endBar: hi };
+}
+
+Object.assign(C, { removeSection, mergeSections, splitSection, setSectionRange, keepChordsAcross, inheritedSectionKey: inheritedKey });
 })(typeof window !== 'undefined' ? window : globalThis);
 
 // Sürüm arşivi yalnızca düzenlemeyi saklar; kayıt, tonlar ve bölüm sınırları ortaktır.
@@ -7272,7 +7984,7 @@ Object.assign(C, { migrateVersions, versionSignature, captureVersionState, apply
 
 // Anahtarlar proje verisinden ayrı, yalnızca tarayıcıda tutulur.
 (function (root) {
-const DEFAULT_MODEL = 'gemini-2.5-flash', STORAGE_KEY = 'miniDaw.soundSettings.v1';
+const DEFAULT_MODEL = 'gemini-3.6-flash', OLD_DEFAULT_MODEL = 'gemini-2.5-flash', STORAGE_KEY = 'miniDaw.soundSettings.v1';
 function maskKey(key) { return key ? (key.length > 4 ? key.slice(0, 2) + '••••' + key.slice(-2) : '••••') : ''; }
 function createSoundSettings(storage) {
   let value = { freesoundKey: '', geminiKey: '', geminiModel: DEFAULT_MODEL }, storageFailed = false, message = '';
@@ -7281,7 +7993,7 @@ function createSoundSettings(storage) {
     message = model || !v?.geminiModel ? '' : 'Model adı geçersiz; varsayılan model kullanılıyor.';
     return { freesoundKey: typeof v?.freesoundKey === 'string' ? v.freesoundKey : '', geminiKey: typeof v?.geminiKey === 'string' ? v.geminiKey : '', geminiModel: model ? v.geminiModel : DEFAULT_MODEL };
   };
-  try { storage = storage === undefined ? root.localStorage : storage; value = clean(JSON.parse(storage.getItem(STORAGE_KEY)) || value); } catch (_) { storageFailed = true; }
+  try { storage = storage === undefined ? root.localStorage : storage; value = clean(JSON.parse(storage.getItem(STORAGE_KEY)) || value); if (value.geminiModel === OLD_DEFAULT_MODEL) value.geminiModel = DEFAULT_MODEL; /* eski varsayılan kayıtlıysa yeni varsayılana geçer */ } catch (_) { storageFailed = true; }
   return {
     get: () => ({ ...value }),
     set(v) { value = clean(v); try { storage.setItem(STORAGE_KEY, JSON.stringify(value)); } catch (_) { storageFailed = true; } return this.get(); },
@@ -9952,6 +10664,23 @@ function syncMidi() {
 }
 // MIDI melodisi çalma / mix için olaylar (düzenlenmiş notalar)
 const melodyEvents = () => (S.d && S.midi ? S.d.notes.map((n) => ({ t: n.q0 * S.d.g.spq, dur: Math.max(0.05, (n.q1 - n.q0) * S.d.g.spq * 0.97), midi: n.effMidi, vel: n.vel || 90, lead: true, q0: n.q0, q1: n.q1 })) : []);
+// Yalnız akor şablonu: melodisi, sesi ve vokal MIDI'si olmayan proje. S.midi boş notalı ve chordsOnly işaretli; süre şablonun ölçü sayısından gelir.
+const chordsOnly = () => !!(S.midi && S.midi.chordsOnly);
+function startChordOnlyProject(r, name) {
+  Player.stop(true); HIST.reset = true;
+  S.loop.on = false; $('#btnLoop').classList.remove('on');
+  invalidateSoundSelection();
+  S.proj = C.newProject(); S.customSection = null; S.audio = null; S.track = null; S.corrected = null; S.correctedShift = null; S.onset = null; S.sel = null; S.pos = 0;
+  const p = S.proj, meter = r.meta && r.meta.meter && C.METERS[r.meta.meter] ? r.meta.meter : '4/4';
+  p.settings.meter = meter; p.settings.bpm = (r.meta && r.meta.bpm) || (meter === '6/8' ? 60 : 100);
+  p.matrix = { enabled: false, rows: {} };
+  p.audio = { offsetSec: 0, alignMode: 'none', leadBars: 0, source: 'midi' };
+  p.pitch.tuning = 'a440';
+  const g = C.makeGrid(p.settings), bars = Math.max(4, r.bars || 4);
+  S.midi = { name, bytes: null, notes: [], endQ: bars * g.barQ, tracks: [], trackIndex: null, warnings: [], chordsOnly: true };
+  p.midi = { spq: g.spq };
+  syncInputs(); refresh();
+}
 function importMidiBytes(bytes, name, trackIdx, keep) {
   const r = C.importMidi(bytes, trackIdx != null ? { track: trackIdx } : {});
   if (r.error) { status('MIDI açılamadı: ' + r.error, 'err'); return false; }
@@ -10010,7 +10739,7 @@ function renderChips() {
   const set = (id, txt) => { const el = $(id); if (el && el.textContent !== txt) el.textContent = txt; };
   const p = S.proj, d = S.d;
   set('#chipS1', `${p.settings.meter} · ${p.settings.bpm} BPM${swingMode() === 'triplet' ? ' · üçleme' : swingMode() === 'swing' ? ' · swing %' + Math.round(swingR() * 100) : ''}`);
-  set('#chipS2', S.midi ? `MIDI · ${S.midi.notes.length} nota` : S.audio ? `${(S.audio.data.length / S.audio.sr).toFixed(0)} s${p.audio.leadBars ? ` · ${p.audio.leadBars > 0 ? '+' : ''}${p.audio.leadBars} ölçü` : ''}` : 'ses yok');
+  set('#chipS2', chordsOnly() ? 'yalnız akor şablonu' : S.midi ? `MIDI · ${S.midi.notes.length} nota` : S.audio ? `${(S.audio.data.length / S.audio.sr).toFixed(0)} s${p.audio.leadBars ? ` · ${p.audio.leadBars > 0 ? '+' : ''}${p.audio.leadBars} ölçü` : ''}` : 'ses yok');
   set('#chipS3', S.rawNotes ? `${S.rawNotes.length} nota` : '');
   set('#chipS4', d && p.sections.length ? `${p.sections.length} bölüm` : 'bölüm yok');
   const nEd = p.noteEdits.length + (p.noteSplits || []).length;
@@ -10022,7 +10751,7 @@ function renderChips() {
   const ins = p.guitar && p.guitar.instrument;
   set('#chipS8c', ins === 'guitar' ? 'gitar' : ins === 'both' ? 'piyano + gitar' : 'kapalı');
   const bt = p.bass;
-  set('#chipS8d', bt && bt.enabled ? (bt.generated ? `${bt.instrumentType === 'synth' ? 'synth bas' : 'bas gitar'} · ${(Bs.profileById(bt, bt.styleProfileId) || {}).name || ''}` : 'üretilmedi') : 'kapalı');
+  set('#chipS8d', bt && bt.enabled ? (bt.generated ? `${bt.instrumentType === 'synth' ? 'synth bas' : 'bas gitar'} · ${bassStyleLabel(bt)}` : 'üretilmedi') : 'kapalı');
 }
 // ---------------------------------------------------------------- GENEL GERİ ALMA / YİNELEME (Ctrl+Z, Ctrl+Shift+Z)
 // Proje durumunun anlık görüntüleri: her değişiklikten (refresh) sonra önceki durum geri alma yığınına girer.
@@ -10473,6 +11202,12 @@ function currentLoop() {
   const L = id && id !== 'auto' ? C.DRUM_LOOPS.find((l) => l.id === id && l.meter === S.proj.settings.meter) : null;
   return L || (S.drumSug && S.drumSug.best ? S.drumSug.best.loop : C.loopsFor(S.proj.settings.meter)[0] || null);
 }
+// bas etiketi: groove motorunda türün adı (Pop rock, Synthwave…), eski motorda stil profilinin adı
+function bassStyleLabel(bt) {
+  const G = Bs.Groove, ctx = { meter: S.proj.settings.meter, proj: S.proj };
+  return G && G.active(bt, ctx) ? G.feelFor(bt, ctx).def.name : (Bs.profileById(bt, bt.styleProfileId) || {}).name || '';
+}
+C.autoDrumLoop = (proj) => (proj === S.proj ? currentLoop() : null); // bas groove'u "auto" loop'un kick'ine de uysun
 function renderDrums() {
   analyzeDrums();
   const est = S.meterEst, sug = S.drumSug, set = S.proj.settings;
@@ -10567,8 +11302,10 @@ $('#drumInfo').addEventListener('click', async (e) => {
   if (!e.target.closest('#btnDrumCopy')) return;
   try { await navigator.clipboard.writeText($('#drumRequest').value); status('Tarif kopyalandı — Claude\'a yapıştır.'); } catch (err) { $('#drumRequest').select(); status('Kopyalanamadı; metin seçildi, Ctrl+C ile kopyala.', 'err'); }
 });
-$('#inDrumsOn').addEventListener('change', (e) => { S.proj.drums.on = e.target.checked; renderMatrix(); if (Player.playing) Player.play(); });
-$('#inDrumLoop').addEventListener('change', (e) => { S.proj.drums.loop = e.target.value; renderDrums(); if (Player.playing) Player.play(); });
+// bas groove'u davulun kick'ine kilitlidir: davul değişince kilitsiz bas ölçüleri yeni kick'lere göre yenilenir
+function bassFollowDrums() { if (!S.d) return; bassSyncUI(); renderBass(); drawBass(); }
+$('#inDrumsOn').addEventListener('change', (e) => { S.proj.drums.on = e.target.checked; renderMatrix(); bassFollowDrums(); if (Player.playing) Player.play(); });
+$('#inDrumLoop').addEventListener('change', (e) => { S.proj.drums.loop = e.target.value; renderDrums(); bassFollowDrums(); if (Player.playing) Player.play(); });
 $('#btnDrumPreview').onclick = () => Player.previewDrums(currentLoop());
 $('#btnDrumStop').onclick = () => Player.stop();
 // ---------------------------------------------------------------- DÖNGÜ + "BAŞKA DENE" (alternatifi hemen dinle)
@@ -10656,7 +11393,7 @@ function applyMeterEstimate(est) { // 8b'deki "Uygula" ile aynı; yenilemeyi ça
 }
 let demoGeneration = 0;
 function makeDemo() {
-  if (!S.d || (!S.audio && !S.midi) || !S.rawNotes || !S.rawNotes.length) { status('Demo için önce bir ses kaydı/yükleme ve analiz gerekli ("Test melodisi üret" ile de deneyebilirsin).', 'err'); return; }
+  if (!S.d || (!S.audio && !S.midi) || ((!S.rawNotes || !S.rawNotes.length) && !chordsOnly())) { status('Demo için önce bir ses kaydı/yükleme ve analiz gerekli ("Test melodisi üret" ile de deneyebilirsin).', 'err'); return; }
   const selectedPackId = $('#inPack').value, pack = C.eligiblePacks(S.proj).find((p) => p.id === selectedPackId);
   const project = S.proj, generation = ++demoGeneration;
   const current = () => S.proj === project && generation === demoGeneration;
@@ -10678,7 +11415,8 @@ function makeDemo() {
     // 2) bölüm ve ton: bölüm yoksa tek bölüm; onaylanmamış önerilen tonlar onaylanır
     if (!S.proj.sections.length) {
       const id = uid(); C.rekeyChordChoices(S.proj, '_all', id);
-      S.proj.sections.push({ id, link: null, name: 'Şarkı', startBar: 1, endBar: S.d.bars, tonic: null, mode: null }); refresh();
+      const ik = C.inheritedSectionKey(S.proj);
+      S.proj.sections.push({ id, link: null, name: 'Şarkı', startBar: 1, endBar: S.d.bars, tonic: ik.tonic, mode: ik.mode }); refresh();
     }
     let keyed = 0;
     for (const s of S.proj.sections) if (s.tonic == null) { const ds = S.d.sections.find((x) => x.id === s.id); if (ds && ds.tonic != null) { s.tonic = ds.tonic; s.mode = ds.mode; keyed++; } }
@@ -10732,7 +11470,7 @@ function makeDemo() {
   histCommit(); HIST.t = -Infinity;
   clearTimeout(BS.timer);
   const L = currentLoop(), bt = S.proj.bass;
-  did.push(`davul: ${L ? C.loopLabel(L) : '—'}`, `bas: ${bt.generated ? (Bs.profileById(bt, bt.styleProfileId) || {}).name : '—'}`, `akor sesi: ${C.PIANO_STYLES[S.proj.piano.style].name}`);
+  did.push(`davul: ${L ? C.loopLabel(L) : '—'}`, `bas: ${bt.generated ? bassStyleLabel(bt) : '—'}`, `akor sesi: ${C.PIANO_STYLES[S.proj.piano.style].name}`);
   S.pos = 0; $('#tlScroll').scrollLeft = 0;
   const msg = () => `✨ Demo hazır: ${pack ? pack.name : 'eski düzenleme'}${C.chordsAreFrozen(project) ? ' · akorlar korundu' : ''} → ` + did.join(' · ') + '. Çalıyor; beğenmediğini ⟳ ile değiştir, Ctrl+Z ile geri al.';
   status(msg());
@@ -11655,6 +12393,11 @@ function draw() {
     c.fillStyle = 'rgba(255,255,255,0.18)'; c.fillRect(x0, secY + 2, x1 - x0, TL.SEC - 4);
     c.fillStyle = '#fff'; c.fillText(`ölçü ${a}–${b}`, x0 + 6, secY + TL.SEC / 2);
   }
+  if (S.drag && S.drag.type === 'secEdge' && S.drag.moved) {
+    const ed = S.drag.edge, line = qToX((ed.kind === 'end' ? S.drag.k : S.drag.k - 1) * barQ);
+    c.strokeStyle = '#ffb347'; c.lineWidth = 2; c.beginPath(); c.moveTo(line, secY); c.lineTo(line, H); c.stroke(); c.lineWidth = 1;
+    c.fillStyle = '#ffb347'; c.fillRect(line - 22, secY + 2, 44, 16); c.fillStyle = '#111'; c.fillText(`ölçü ${ed.kind === 'end' ? S.drag.k : S.drag.k}`, line - 18, secY + 10);
+  }
   // akor şeridi
   const chY = TL.RULER + TL.SEC;
   c.fillStyle = '#171a21'; c.fillRect(TL.KW, chY, W, TL.CHORD);
@@ -11892,6 +12635,19 @@ function noteAt(x, y) {
   return best;
 }
 const sectionAtBar = (bar) => S.proj.sections.find((s) => bar >= s.startBar && bar <= s.endBar);
+// bölüm şeridinde bir bölümün kenarı (±5 px): yan yana iki bölümün ortak sınırı tek tutamaktır
+function secEdgeAt(x) {
+  if (!S.d) return null;
+  const barQ = grid().barQ, secs = S.proj.sections.slice().sort((a, b) => a.startBar - b.startBar);
+  let best = null;
+  const consider = (edge, dist) => { if (dist <= 5 && (!best || dist < best.dist)) best = Object.assign({ dist }, edge); };
+  secs.forEach((s, i) => {
+    const prev = secs[i - 1], next = secs[i + 1];
+    consider(prev && prev.endBar + 1 === s.startBar ? { kind: 'boundary', aId: prev.id, bId: s.id, k: s.startBar } : { kind: 'start', id: s.id, k: s.startBar }, Math.abs(x - qToX((s.startBar - 1) * barQ)));
+    if (!(next && s.endBar + 1 === next.startBar)) consider({ kind: 'end', id: s.id, k: s.endBar }, Math.abs(x - qToX(s.endBar * barQ)));
+  });
+  return best;
+}
 function editFor(n, create) {
   let e = C.findEdit(S.proj.noteEdits, n);
   if (!e && create) { e = { t0: n.t0, t1: n.t1 }; S.proj.noteEdits.push(e); }
@@ -11916,6 +12672,8 @@ cv.addEventListener('pointerdown', (e) => {
   }
   if (y < TL.RULER + TL.SEC) {
     const bar = Math.max(1, Math.floor(q / g.barQ) + 1);
+    const eg = secEdgeAt(x);
+    if (eg) { S.drag = { type: 'secEdge', edge: eg, k: eg.k, moved: false }; cv.setPointerCapture(e.pointerId); draw(); return; }
     const s = sectionAtBar(bar);
     if (s) { select({ type: 'section', id: s.id }); return; }
     S.drag = { type: 'newSection', b0: bar, b1: bar, x0: x, moved: false };
@@ -11966,6 +12724,7 @@ cv.addEventListener('pointermove', (e) => {
     if (x < TL.KW && y > TL.TOP) { cv.style.cursor = 'pointer'; cv.title = 'Tuşa bas: notayı duy'; return; }
     const ti = y < TL.RULER ? tapAt(x) : -1;
     if (ti >= 0) { cv.style.cursor = 'ew-resize'; cv.title = 'Değişim noktası (tap): sürükle = kaydır · Alt+tık = sil'; return; }
+    if (y >= TL.RULER && y < TL.RULER + TL.SEC && secEdgeAt(x)) { cv.style.cursor = 'ew-resize'; cv.title = 'Bölüm sınırı: sürükle (ölçüye yapışır). Akorlar ve kilitler yerinde kalır; komşu bölüm gerekirse kısalır.'; return; }
     const hb = boundaryAt(x, y);
     if (JSON.stringify(hb) !== JSON.stringify(S.hoverMark)) { S.hoverMark = hb; draw(); }
     if (hb) {
@@ -11994,6 +12753,17 @@ cv.addEventListener('pointermove', (e) => {
   if (S.drag.type === 'tap') {
     S.proj.taps[S.drag.i] = Math.max(0, S.drag.t0 + ((x - S.drag.x0) / S.view.pxPerQ) * g.spq);
     S.drag.moved = true; draw(); return;
+  }
+  if (S.drag.type === 'secEdge') {
+    const ed = S.drag.edge, n = Math.round(xToQ(x) / g.barQ), secs = S.proj.sections;
+    const sec = (id) => secs.find((s) => s.id === id);
+    let k = ed.kind === 'end' ? n : n + 1;
+    if (ed.kind === 'boundary') k = C.clamp(k, sec(ed.aId).startBar + 1, sec(ed.bId).endBar);
+    else if (ed.kind === 'start') k = C.clamp(k, 1, sec(ed.id).endBar);
+    else k = C.clamp(k, sec(ed.id).startBar, S.d.bars);
+    if (k !== S.drag.k) S.drag.k = k;
+    if (Math.abs(x - qToX((ed.k - (ed.kind === 'end' ? 0 : 1)) * g.barQ)) >= 4) S.drag.moved = true;
+    draw(); return;
   }
   if (S.drag.type === 'newSection') {
     if (Math.abs(x - S.drag.x0) >= 4) S.drag.moved = true;
@@ -12065,6 +12835,21 @@ cv.addEventListener('pointerup', () => {
   if (dr.type === 'tap') { S.proj.taps.sort((a, b) => a - b); refresh(); return; }
   if (dr.type === 'marquee') { finishMarquee(dr); return; }
   if (dr.type === 'startFlag') { if (dr.moved) setStartBar(dr.which, dr.bar); else draw(); return; }
+  if (dr.type === 'secEdge') {
+    const ed = dr.edge;
+    if (!dr.moved || dr.k === ed.k) { draw(); return; }
+    const sec = (id) => S.proj.sections.find((s) => s.id === id);
+    if (ed.kind === 'boundary') {
+      const a = sec(ed.aId), b = sec(ed.bId);
+      if (dr.k < b.startBar) setSectionBars(b.id, dr.k, b.endBar, `“${b.name}” sınırı ölçü ${dr.k}'ye taşındı:`);
+      else setSectionBars(a.id, a.startBar, dr.k - 1, `“${a.name}” sınırı ölçü ${dr.k - 1}'e taşındı:`);
+    } else {
+      const s = sec(ed.id);
+      if (ed.kind === 'start') setSectionBars(s.id, dr.k, s.endBar, `“${s.name}” başlangıcı ölçü ${dr.k}'ye taşındı:`);
+      else setSectionBars(s.id, s.startBar, dr.k, `“${s.name}” bitişi ölçü ${dr.k}'e taşındı:`);
+    }
+    draw(); return;
+  }
   if (dr.type === 'newSection') {
     // tek tık bölüm açmaz (yanlışlıkla 1 ölçülük bölüm oluşuyordu); bölüm sürükleyerek açılır
     if (!dr.moved) status('Bölüm eklemek için bölüm şeridinde ölçüler boyunca sürükleyin (ya da 4. adımdaki "Ekle").');
@@ -12262,21 +13047,55 @@ function addSection(name, a, b) {
     const used = new Set(S.proj.sections.map((s) => s.name));
     name = ['Verse', 'Nakarat', 'Köprü', 'Verse 2', 'Nakarat 2', 'Outro'].find((n) => !used.has(n)) || 'Bölüm ' + (S.proj.sections.length + 1);
   }
-  const s = { id: uid(), link: null, name, startBar: a, endBar: b, tonic: null, mode: null };
+  const ik = C.inheritedSectionKey(S.proj); // bölüm yokken saklanan ton (son bölüm silindiyse) yeni bölüme geçer
+  const s = { id: uid(), link: null, name, startBar: a, endBar: b, tonic: ik.tonic, mode: ik.mode };
   S.proj.sections.push(s);
   S.proj.sections.sort((p, q) => p.startBar - q.startBar);
   S.sel = { type: 'section', id: s.id }; S.customSection = s.id;
   refresh();
   status(`“${name}” bölümü eklendi (ölçü ${a}–${b}). Tonunu 4. adımda seçin.`);
 }
-function deleteSection(id) {
+// Bölüm düzenlemeleri akorları ve kilitleri korur (src/sections.js). Önce kopyada denenir: geçersizse hiçbir şey değişmez, geçmişe adım girmez.
+function sectionOp(ids, op, message) {
+  if (!S.d) return false;
+  const r0 = op(JSON.parse(JSON.stringify(S.proj)));
+  if (!r0.ok) { status(r0.reason, 'err'); return false; }
+  let result = null;
+  structuralEdit(ids, () => { result = op(S.proj); if (S.sel && S.sel.type === 'section' && !S.proj.sections.some((x) => x.id === S.sel.id)) S.sel = null; }, () => message(result));
+  return true;
+}
+const neighborIds = (id) => S.proj.sections.filter((x) => { const s = S.proj.sections.find((y) => y.id === id); return s && (x.endBar + 1 === s.startBar || x.startBar === s.endBar + 1); }).map((x) => x.id);
+function deleteSection(id, keepChords = true) {
   const s = S.proj.sections.find((x) => x.id === id);
   if (!s) return;
-  structuralEdit([id], () => {
-    S.proj.sections = S.proj.sections.filter((x) => x.id !== id);
-    S.proj.chordLocks = S.proj.chordLocks.filter((l) => l.bar < s.startBar || l.bar > s.endBar);
-    if (S.sel && S.sel.id === id) S.sel = null;
-  }, `“${s.name}” bölümü silindi (ölçü ${s.startBar}–${s.endBar}).`);
+  const keyText = (k) => (k ? ` (ton: ${C.keyName(k.tonic, k.mode)})` : '');
+  sectionOp([id, ...neighborIds(id)], (p) => C.removeSection(p, S.d, id, { keepChords }), (r) => {
+    const kept = `${r.chords ? `${r.chords} akor` : ''}${r.chords && r.locks ? ' ve ' : ''}${r.locks ? `${r.locks} kilit` : ''}`;
+    if (r.mode === 'implicit') return `“${s.name}” bölümü kaldırıldı: artık bölüm yok, tüm şarkı${keyText(r.key)}. Akorlar${r.locks ? ' ve kilitler' : ''} yerinde kaldı${kept ? ` (${kept})` : ''}.`;
+    if (r.mode === 'prev' || r.mode === 'next') return `“${s.name}” bölümü kaldırıldı; ölçü ${s.startBar}–${s.endBar} “${r.into}” bölümüne katıldı. Akorlar${r.locks ? ' ve kilitler' : ''} yerinde kaldı${kept ? ` (${kept})` : ''}.`;
+    if (r.mode === 'gap') return `“${s.name}” bölümü silindi (ölçü ${s.startBar}–${s.endBar}). Komşu bölüm olmadığı için bu ölçülerde akor kalmadı; bir bölüm ekleyince yeniden oluşur.`;
+    return `“${s.name}” bölümü akorlarıyla birlikte silindi (ölçü ${s.startBar}–${s.endBar}).`;
+  });
+}
+function mergeSection(id, dir) {
+  const s = S.proj.sections.find((x) => x.id === id);
+  const other = S.proj.sections.find((x) => (dir < 0 ? x.endBar + 1 === s.startBar : x.startBar === s.endBar + 1));
+  if (!s || !other) { status('Yan yana (bitişik) bölüm yok.', 'err'); return; }
+  const [a, b] = dir < 0 ? [other, s] : [s, other];
+  sectionOp([a.id, b.id], (p) => C.mergeSections(p, S.d, a.id, b.id), (r) => `“${a.name}” ve “${b.name}” birleşti: “${r.name}” ölçü ${r.startBar}–${r.endBar}. Akorlar ve kilitler yerinde kaldı.`);
+}
+function splitSectionAtPlayhead(id) {
+  const s = S.proj.sections.find((x) => x.id === id);
+  if (!s) return;
+  const bar = barAtPlayhead(), newId = uid();
+  sectionOp([id], (p) => C.splitSection(p, S.d, id, bar, newId), (r) => `“${r.first}” ölçü ${bar}'den bölündü: yeni bölüm “${r.second}” (ölçü ${bar}–${s.endBar}). Akorlar ve kilitler yerinde kaldı.`);
+}
+// aralık değişimi: komşu bölüm gerekirse kısalır; akorlar ve kilitler yerinde kalır
+function setSectionBars(id, a, b, label) {
+  const s = S.proj.sections.find((x) => x.id === id);
+  if (!s) return false;
+  return sectionOp([id, ...S.proj.sections.filter((x) => x.id !== id && !(Math.max(a, b) < x.startBar - 1 || Math.min(a, b) > x.endBar + 1)).map((x) => x.id)], (p) => C.setSectionRange(p, S.d, id, a, b),
+    (r) => `${label || `“${s.name}” aralığı`} ölçü ${r.startBar}–${r.endBar}${r.trimmed.length ? `; ${r.trimmed.map((n) => `“${n}”`).join(', ')} buna göre kısaldı` : ''}. Akorlar ve kilitler yerinde kaldı.`);
 }
 // Paket paneli; uyarılar yalnızca son uygulama için gösterilir.
 const PACK_UI = { project: null, warnings: [], kept: [] };
@@ -12291,6 +13110,9 @@ function renderPacks() {
   $('#chipPack').textContent = record(p.pack.id)?.name || 'yok';
   select.innerHTML = ranked.map((r) => `<option value="${r.id}">${esc(record(r.id).name)} — ${fit(r)}</option>`).join('');
   select.value = ranked.some((r) => r.id === p.pack.selectedId) ? p.pack.selectedId : ranked.some((r) => r.id === p.pack.id) ? p.pack.id : ranked[0]?.id || '';
+  $('#inPackToolbar').innerHTML = ranked.map((r) => `<option value="${r.id}">${esc(record(r.id).name)}</option>`).join('');
+  $('#inPackToolbar').value = select.value;
+  $('#inPackToolbar').disabled = !ranked.length;
   $('#packSuggestions').innerHTML = C.topSuggestions(p).map((r) => `<button data-pack="${r.id}">${esc(record(r.id).name)}<small>${fit(r)}</small></button>`).join('');
   $('#packUnavailable').hidden = !!ranked.length;
   for (const el of [select, $('#btnPackApply'), $('#btnPackNext'), ...$$('[data-pack-lock]')]) el.disabled = !ranked.length;
@@ -12305,7 +13127,7 @@ function applyPackUI(id) {
       const result = C.applyPack(S.proj, S.d, id);
       PACK_UI.project = S.proj; PACK_UI.warnings = result.warnings; PACK_UI.kept = result.kept;
       S.proj.pack.selectedId = id;
-      $('#inPack').value = id;
+      $('#inPack').value = id; $('#inPackToolbar').value = id;
     });
     clearTimeout(BS.timer);
     const name = C.PACKS.find((p) => p.id === id).name;
@@ -12318,8 +13140,11 @@ $('#packSuggestions').onclick = (e) => { const b = e.target.closest('[data-pack]
 $('#inPack').onchange = (e) => {
   histCommit();
   S.proj.pack.selectedId = e.target.value || null;
+  $('#inPackToolbar').value = e.target.value;
   renderVersions();
 };
+// Üst çubuktaki tür seçici, 4a'daki seçimle aynıdır (Demo yap ikisinde de aynı paketi uygular)
+$('#inPackToolbar').onchange = (e) => { $('#inPack').value = e.target.value; $('#inPack').onchange({ target: $('#inPack') }); };
 $('#btnPackApply').onclick = () => applyPackUI($('#inPack').value);
 $('#btnPackNext').onclick = () => applyPackUI(C.nextPack(S.proj, S.proj.pack.id || $('#inPack').value));
 $('#packLocks').onclick = (e) => {
@@ -12458,7 +13283,7 @@ function structuralEdit(ids, fn, message) {
     syncInputs();
   });
   const count = before - Object.keys(C.resolveLinks(S.proj, S.d)).length;
-  status(message + (count ? ` ${count} bağlı bölüm sesi korunarak bağımsız kopya oldu.` : ''));
+  status((typeof message === 'function' ? message() : message) + (count ? ` ${count} bağlı bölüm sesi korunarak bağımsız kopya oldu.` : ''));
 }
 document.addEventListener('click', (e) => {
   const source = e.target.closest('[data-link-source]'), unlink = e.target.closest('[data-link-unlink]');
@@ -12535,7 +13360,12 @@ function renderSections() {
           <input type="text" value="${esc(src.name)}" data-act="secName" data-id="${s.id}" aria-label="bölüm adı">
           <input type="number" min="1" value="${s.startBar}" data-act="secStart" data-id="${s.id}" title="başlangıç ölçüsü">
           <input type="number" min="1" value="${s.endBar}" data-act="secEnd" data-id="${s.id}" title="bitiş ölçüsü">
-          <button class="danger" data-act="secDel" data-id="${s.id}" title="bölümü sil">✕ Sil</button></div>`;
+          <button class="danger" data-act="secDel" data-id="${s.id}" title="bölümü sil: akorlar ve kilitler yerinde kalır (ölçüleri komşu bölüme katılır ya da tüm şarkı olur)">✕ Sil</button></div>
+        <div class="sec-tools">
+          <button class="small" data-act="secMergePrev" data-id="${s.id}"${secs.some((o) => !o.implicit && o.endBar + 1 === s.startBar) ? '' : ' disabled'} title="önceki bölümle birleştir (akorlar yerinde kalır)">⇤ Öncekiyle birleştir</button>
+          <button class="small" data-act="secMergeNext" data-id="${s.id}"${secs.some((o) => !o.implicit && o.startBar === s.endBar + 1) ? '' : ' disabled'} title="sonraki bölümle birleştir (akorlar yerinde kalır)">Sonrakiyle birleştir ⇥</button>
+          <button class="small" data-act="secSplit" data-id="${s.id}" title="imlecin olduğu ölçüden ikiye böl (akorlar yerinde kalır)">✂ İmleçten böl</button>
+          <button class="small" data-act="secDelChords" data-id="${s.id}" title="bölümü ve içindeki akorları sil">🗑 Akorlarıyla sil</button></div>`;
     const sources = s.implicit ? [] : secs.filter((other) => !other.implicit && C.validateLink(S.proj, S.d, s.id, other.id).ok);
     const linkRow = s.implicit ? '' : `<div class="section-link"><label>Bağla: <select data-act="secLink" data-id="${esc(s.id)}" aria-label="${esc(s.name)}: Bağla"${sources.length ? '' : ' disabled'}><option value="">— bağsız —</option>${sources.map((other) => `<option value="${esc(other.id)}"${src.link?.sourceId === other.id ? ' selected' : ''}>${esc(other.name)} (${other.startBar}–${other.endBar})</option>`).join('')}</select></label>${sources.length ? '' : '<span class="hint">Aynı uzunlukta başka bölüm yok</span>'}${linkActions(s.id)}</div>`;
     const keyRow = s.implicit ? '' : `<div class="keyrow">
@@ -12562,6 +13392,10 @@ $('#sectionList').addEventListener('click', (e) => {
     refresh();
     status(`Ton seçildi: ${C.keyName(+b.dataset.t, b.dataset.m)}`);
   } else if (b.dataset.act === 'secDel' && s) deleteSection(s.id);
+  else if (b.dataset.act === 'secDelChords' && s) deleteSection(s.id, false);
+  else if (b.dataset.act === 'secMergePrev' && s) mergeSection(s.id, -1);
+  else if (b.dataset.act === 'secMergeNext' && s) mergeSection(s.id, +1);
+  else if (b.dataset.act === 'secSplit' && s) splitSectionAtPlayhead(s.id);
 });
 $('#sectionList').addEventListener('change', (e) => {
   const t = e.target, s = S.proj.sections.find((x) => x.id === t.dataset.id);
@@ -12570,9 +13404,8 @@ $('#sectionList').addEventListener('change', (e) => {
   if (t.dataset.act === 'secName') s.name = t.value.trim() || s.name;
   if (t.dataset.act === 'secStart' || t.dataset.act === 'secEnd') {
     const a = t.dataset.act === 'secStart' ? +t.value : s.startBar, b = t.dataset.act === 'secEnd' ? +t.value : s.endBar;
-    const ov = S.proj.sections.find((x) => x !== s && !(Math.max(a, b) < x.startBar || Math.min(a, b) > x.endBar));
-    if (ov || a < 1 || b < 1) status('Geçersiz/çakışan ölçü aralığı.', 'err');
-    else { structuralEdit([s.id], () => { const sec = S.proj.sections.find((x) => x.id === s.id); sec.startBar = Math.min(a, b); sec.endBar = Math.max(a, b); S.proj.sections.sort((p, q) => p.startBar - q.startBar); }, 'Bölüm aralığı değişti.'); return; }
+    if (!(a >= 1 && b >= 1)) status('Geçersiz ölçü aralığı.', 'err');
+    else { if (!setSectionBars(s.id, a, b, 'Bölüm aralığı')) renderSections(); return; }
   }
   if (t.dataset.act === 'secTonic') {
     if (t.value === '') { s.tonic = null; s.mode = null; }
@@ -13042,7 +13875,7 @@ function renderChordInspector(box, slot) {
 // ---------------------------------------------------------------- bilgi satırları
 function renderInfo() {
   const a = S.audio;
-  $('#audioInfo').textContent = S.midi ? `MIDI: ${S.midi.name} · ${S.midi.notes.length} nota · ses kaydı yok` : a ? `${a.name} · ${(a.data.length / a.sr).toFixed(1)} s · ${a.sr} Hz${S.proj.audio.source === 'record' ? ` · gecikme telafisi ${S.proj.settings.latencyMs} ms` : ''}` : 'Ses yok';
+  $('#audioInfo').textContent = chordsOnly() ? `Yalnız akor şablonu: ${S.midi.name} · melodi yok, ses kaydı yok` : S.midi ? `MIDI: ${S.midi.name} · ${S.midi.notes.length} nota · ses kaydı yok` : a ? `${a.name} · ${(a.data.length / a.sr).toFixed(1)} s · ${a.sr} Hz${S.proj.audio.source === 'record' ? ` · gecikme telafisi ${S.proj.settings.latencyMs} ms` : ''}` : 'Ses yok';
   { // MIDI melodi izi seçimi (birden çok aday iz varsa) + uyarılar
     const row = $('#midiTrackRow'), sel = $('#inMidiTrack'), m = S.midi;
     const show = !!m && m.bytes && m.tracks.length > 1;
@@ -13236,15 +14069,23 @@ document.querySelectorAll('input[name=atTarget]').forEach((r) => r.addEventListe
 $('#btnAutoApply').onclick = () => { S.proj.autotune.enabled = true; refresh(); scheduleRender(true); };
 $('#btnAutoOff').onclick = () => { S.proj.autotune.enabled = false; refresh(); scheduleRender(true); };
 // ---- kendi akor şablonun: metin / .txt → kilitli akorlar (src: 'chart'); diğer akorlar sabit kalır
-function applyChart(text) {
+const hasMelodySong = () => !!S.d && !!S.rawNotes && S.d.notes.length > 0;
+const chartMeterOf = (text, fallback) => { const m = /ölçü\s*[:=]\s*(\d+\/\d+)|meter\s*[:=]\s*(\d+\/\d+)|time\s*[:=]\s*(\d+\/\d+)/i.exec(String(text || '')), k = m && (m[1] || m[2] || m[3]); return k && C.METERS[k] ? k : fallback; };
+// metin şablonu: şarkı (melodi) yüklüyse üstüne kilitli akor olarak yerleşir; yoksa yalnız akor projesi açılır
+function applyChart(text, o = {}) {
+  const song = hasMelodySong() && !o.replace;
+  const r = C.parseChordChart(text, song ? S.proj.settings.meter : chartMeterOf(text, '4/4'));
+  return applyChartResult(r, o);
+}
+function applyChartResult(r, o = {}) {
   const msg = $('#chartMsg');
-  if (!S.d || !S.rawNotes || !S.d.notes.length) { msg.innerHTML = '<div class="st-warn">⚠ Önce kaydını yükle ya da kaydet: akorlar melodinin üzerine yerleşir.</div>'; return false; }
-  const r = C.parseChordChart(text, S.proj.settings.meter);
   if (r.errors.length) {
     msg.innerHTML = `<div class="st-warn adv-imp">⚠ Şablon uygulanmadı — düzeltilmesi gerekenler:<ul>${r.errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>`;
     status('Şablonda hata var; uygulanmadı.', 'err');
     return false;
   }
+  if (!hasMelodySong() || o.replace) startChordOnlyProject(r, o.name || 'akor-sablonu');
+  else if (chordsOnly() && r.bars > S.d.bars) { S.midi.endQ = r.bars * S.d.g.barQ; refresh(); } // yalnız akor projesi: şablon uzunsa şarkı uzar
   const notes = [...r.warnings];
   // bölümler: başlık + ölçü aralığı çakışmıyorsa oluştur; aynı aralıkta tonu boş bölüme ton yaz
   let created = 0;
@@ -13257,6 +14098,14 @@ function applyChart(text) {
     if (ex && linkSource(ex.id)) continue;
     if (ex && ps.tonic != null && ex.tonic == null) { ex.tonic = ps.tonic; ex.mode = ps.mode; }
     else if (ex && ps.tonic != null && (ex.tonic !== ps.tonic || ex.mode !== ps.mode)) notes.push(`"${ex.name}" bölümünün tonu ${C.keyName(ex.tonic, ex.mode)}; şablondaki ${C.keyName(ps.tonic, ps.mode)} uygulanmadı (4. adımdan değiştirebilirsin).`);
+  }
+  if (chordsOnly()) { // melodi yok: bölüm tonu akorlardan çıkarılır (akor motoru ton olmadan akor üretmez)
+    if (!S.proj.sections.length) { S.proj.sections.push({ id: uid(), link: null, name: 'Şarkı', startBar: 1, endBar: S.d.bars, tonic: null, mode: null }); created++; }
+    for (const sec of S.proj.sections) {
+      if (sec.tonic != null) continue;
+      const k = C.inferKeyFromChords(r.cells.filter((c) => c.chord && c.bar >= sec.startBar && c.bar <= sec.endBar));
+      if (k) { sec.tonic = k.tonic; sec.mode = k.mode; notes.push(`“${sec.name}” tonu akorlardan çıkarıldı: ${C.keyName(k.tonic, k.mode)} (4. adımdan değiştirebilirsin).`); }
+    }
   }
   if (created) { S.proj.sections.sort((a, b) => a.startBar - b.startBar); refresh(); }
   const cells = r.cells.filter((c) => c.chord && c.bar >= 1 && c.bar <= S.d.bars && !linkedAtBar(c.bar));
@@ -13274,10 +14123,33 @@ function applyChart(text) {
   for (const c of cells) S.proj.chordLocks.push({ bar: c.bar, half: c.half, chord: { root: c.chord.root, q: c.chord.q, bass: c.chord.bass ?? null }, src: 'chart' });
   refresh();
   const bars = new Set(cells.map((c) => c.bar)).size;
-  msg.innerHTML = `<div class="adv-opt">✓ ${cells.length} akor ${bars} ölçüye kilitli olarak yerleşti${created ? `, ${created} bölüm oluşturuldu` : ''}. ▶ Oynat ile melodinin üzerinde dinle. Boş bıraktığın ölçüler otomatik.</div>${notes.length ? `<div class="st-warn">⚠ Notlar:<ul>${notes.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}`;
-  status(`Şablon uygulandı: ${cells.length} akor, ${bars} ölçü.${linkedSkipNote()}`);
+  const how = chordsOnly() ? `Yalnız akor şablonu: melodi, vokal, bas ve davul izi yok; akorlar piyano / gitar / bas / davulla çalar (Demo yap ya da 4a'dan tür paketi seç).${o.info ? ' ' + o.info : ''}` : '▶ Oynat ile melodinin üzerinde dinle. Boş bıraktığın ölçüler otomatik.';
+  msg.innerHTML = `<div class="adv-opt">✓ ${cells.length} akor ${bars} ölçüye kilitli olarak yerleşti${created ? `, ${created} bölüm oluşturuldu` : ''}. ${esc(how)}</div>${notes.length ? `<div class="st-warn">⚠ Notlar:<ul>${notes.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}`;
+  status(`Şablon uygulandı: ${cells.length} akor, ${bars} ölçü${chordsOnly() ? ' · yalnız akorlar' : ''}.${o.info ? ' ' + o.info : ''}${linkedSkipNote()}`);
   return true;
 }
+// toolbar: "Akor şablonu aç" (.txt ya da .mid): yalnız akorlar alınır; melodi, vokal, bas ve davul izleri okunmaz
+async function loadChordFile(file) {
+  if (chordsOnly() && !confirm('Yalnız akor projesi yeni şablonla değişsin mi? Kaydetmediysen şu anki akorlar kaybolur.')) return;
+  const replace = chordsOnly();
+  if (/\.(mid|midi)$/i.test(file.name)) {
+    let bytes;
+    try { bytes = new Uint8Array(await file.arrayBuffer()); } catch (e) { status('Dosya okunamadı: ' + e.message, 'err'); return; }
+    const r = C.chartFromMidi(bytes);
+    if (r.error) { status('Akor şablonu açılamadı: ' + r.error, 'err'); return; }
+    r.warnings = r.warnings || [];
+    const info = r.source === 'names' ? "Akorlar MIDI'deki akor adlarından alındı." : `Akorlar şu izlerin notalarından tanındı: ${r.usedTracks.join(', ')}.`;
+    if (hasMelodySong() && !replace) r.meta = { meter: S.proj.settings.meter }; // şarkı yüklüyse ölçü / tempo şarkınındır
+    applyChartResult(r, { name: file.name, info, replace });
+    return;
+  }
+  let text;
+  try { text = await file.text(); } catch (e) { status('Dosya okunamadı: ' + e.message, 'err'); return; }
+  $('#chartText').value = text;
+  applyChart(text, { name: file.name, replace });
+}
+$('#btnOpenChords').onclick = () => $('#fileChords').click();
+$('#fileChords').addEventListener('change', async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) await loadChordFile(f); });
 $('#btnChartApply').onclick = () => applyChart($('#chartText').value);
 $('#fileChart').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = '';
@@ -13536,7 +14408,7 @@ function download(data, name, type) {
 function saveProject() {
   const p = JSON.parse(JSON.stringify(S.proj));
   p.savedAt = new Date().toISOString();
-  if (S.midi) p.midiData = { name: S.midi.name, endQ: S.midi.endQ, notes: S.midi.notes }; // MIDI projesi: melodi notaları (ses yok)
+  if (S.midi) p.midiData = Object.assign({ name: S.midi.name, endQ: S.midi.endQ, notes: S.midi.notes }, S.midi.chordsOnly ? { chordsOnly: true } : {}); // MIDI projesi: melodi notaları (ses yok); yalnız akor şablonunda melodi yok
   if ($('#chkEmbed').checked && S.audio) {
     const wav = C.encodeWav([S.audio.data], S.audio.sr);
     p.audioData = { name: S.audio.name, sr: S.audio.sr, wavBase64: C.bytesToBase64(new Uint8Array(wav)) };
@@ -13564,7 +14436,7 @@ async function openProject(file) {
   S.versionPinsOnLoad = !!(S.proj.versions.activeId && S.proj.chordChoices.length);
   BS.hist = Bs.newHistory(); BS.sel = null; BS.note = null; BS.lsMerged = false;
   S.audio = null; S.comps = []; S.midi = null; S.track = null; S.rawNotes = null; S.corrected = null; S.correctedShift = null; S.sel = null; S.pos = 0;
-  if (midiData) S.midi = { name: midiData.name, bytes: null, notes: midiData.notes, endQ: midiData.endQ, tracks: [], trackIndex: null, warnings: [] };
+  if (midiData) S.midi = { name: midiData.name, bytes: null, notes: midiData.notes, endQ: midiData.endQ, tracks: [], trackIndex: null, warnings: [], chordsOnly: midiData.chordsOnly === true };
   if (audioData) {
     const w = C.decodeWav(C.base64ToBytes(audioData.wavBase64).buffer);
     S.audio = { data: w.data, sr: w.sr, name: audioData.name };
@@ -13650,16 +14522,18 @@ function guitarTrack(sr) {
 // 2 ölçülük döngü: projedeki gerçek akor akışı (seçili bölümün başından); akor yoksa Am–F–C–G
 function guitarAudition(sr) {
   const g = C.makeGrid(S.proj.settings), part = gEff(GT.target), barQ = g.barQ;
-  let slots = null, real = false;
+  let slots = null, real = false, startQ = 0;
   if (S.d && S.d.chords.length) {
     const sec = GT.target !== '_all' ? S.d.sections.find((s) => s.id === GT.target) : null;
-    const startQ = sec ? (sec.startBar - 1) * barQ : Math.floor(S.d.chords[0].q0 / barQ + 1e-6) * barQ;
+    startQ = sec ? (sec.startBar - 1) * barQ : Math.floor(S.d.chords[0].q0 / barQ + 1e-6) * barQ;
     slots = C.guitarSlotsFrom(S.d).filter((sl) => sl.q1 > startQ + 1e-6 && sl.q0 < startQ + 2 * barQ - 1e-6)
       .map((sl) => Object.assign({}, sl, { q0: Math.max(sl.q0, startQ) - startQ, q1: Math.min(sl.q1, startQ + 2 * barQ) - startQ }));
     real = slots.length > 0;
   }
   if (!real) slots = [[9, 'm'], [5, ''], [0, ''], [7, '']].map(([r, q], i) => ({ q0: (i * barQ) / 2, q1: ((i + 1) * barQ) / 2, chord: { root: r, q }, section: '_all', tonic: 9 }));
-  const events = C.guitarEvents(slots, g, () => part);
+  // şarkıya uyum açıksa ön dinleme de gerçek bölüm / davul / piyano durumundan türetilen partiyi çalar (kaydırılmış zamanı geri al)
+  const getPart = real && part.groove === true && C.GuitarGroove ? (sl) => C.GuitarGroove.derive(S.proj, S.d, Object.assign({}, sl, { q0: sl.q0 + startQ, q1: sl.q1 + startQ }), part) : () => part;
+  const events = C.guitarEvents(slots, g, getPart);
   return { real, events, data: C.renderGuitar(events, sr, Math.round(2 * g.barSec * sr), g.spq, 1) };
 }
 
@@ -13693,10 +14567,15 @@ function resampleGrid(p, grid) {
   for (const [i, o] of Object.entries(p.stepOverrides)) { const k = (i * oq) / nq; if (Math.abs(k - Math.round(k)) < 1e-6 && Math.round(k) < n) ov[Math.round(k)] = o; }
   old.steps = steps; old.grid = grid; p.stepOverrides = ov; GT.sel = null;
 }
+// ritmi, çalış biçimini ya da şekli elle değiştiren işlemler şarkıya uyumu kapatır (parti olduğu gibi çalar)
+const GROOVE_MANUAL = ['mode', 'adir', 'arate', 'pat', 'custom', 'pgrid', 'dmode', 'shape', 'art', 'sart', 'orn', 'stype', 'sacc'];
+function grooveOff(p) { if (p.groove === true) { p.groove = false; status('Elle düzenleme: şarkıya uyum kapandı; parti olduğu gibi çalacak (panelin başından tekrar açabilirsin).'); } }
 function gAction(k, v) {
   const meter = S.proj.settings.meter;
   gEdit((p) => {
+    if (GROOVE_MANUAL.includes(k)) grooveOff(p);
     switch (k) {
+      case 'groove': p.groove = !p.groove; GT.sel = null; break;
       case 'mode': p.mode = v; GT.sel = null; break;
       case 'adir': p.arpeggio.direction = v; break;
       case 'arate': p.arpeggio.rate = v; break;
@@ -13732,11 +14611,11 @@ function gAction(k, v) {
 // ---- adım ızgarası: tıkla = döngü (es → D → U → ölü) ve seç; uzun bas = vurgu
 function gStepClick(i) {
   GT.sel = i;
-  gEdit((p) => { toCustom(p); const s = p.pattern.steps[i]; s.type = STEP_NEXT[s.type]; });
+  gEdit((p) => { grooveOff(p); toCustom(p); const s = p.pattern.steps[i]; s.type = STEP_NEXT[s.type]; });
 }
 function gStepAccent(i) {
   GT.sel = i;
-  gEdit((p) => { toCustom(p); const s = p.pattern.steps[i]; if (s.accent) delete s.accent; else s.accent = true; });
+  gEdit((p) => { grooveOff(p); toCustom(p); const s = p.pattern.steps[i]; if (s.accent) delete s.accent; else s.accent = true; });
 }
 
 // ---- panel
@@ -13810,7 +14689,9 @@ function panelHtml(part, meter) {
     + `<div class="gsub"><span>Delay süresi</span>${[['8n', "8'lik"], ['d8n', "noktalı 8'lik"], ['4n', "4'lük"]].map(([x, l]) => gchip('dtime', x, l, fx.delay.time === x)).join('')}</div>`
     + gslider('dfb', 'Delay geri besleme', 0, 85, Math.round(fx.delay.feedback * 100), (x) => x + '%')
     + gslider('spread', 'Strum yayılması', 5, 25, hu.strumSpreadMs, (x) => x + ' ms') + gslider('vjit', 'Vuruş gücü sapması', 0, 50, Math.round(hu.velocityJitter * 100), (x) => x + '%') + gslider('tjit', 'Zamanlama sapması', 0, 20, hu.timingJitterMs, (x) => x + ' ms');
-  return grow('1 · Vuruş modu (sağ el)', r1) + grow('2 · Ritim kalıbı', r2) + grow('3 · Voicing (sol el)', r3) + grow('4 · Süsleme (sol el, adım bazlı)', r4) + grow('5 · Nota süresi ve kesme', r5) + grow('6 · Ton / FX', r6);
+  const r0 = gchip('groove', 'groove', part.groove ? 'Açık' : 'Kapalı', !!part.groove)
+    + `<div class="hint">${part.groove ? 'Ritim, çalış biçimi ve akor şekli her bölümde türe, bölüm enerjisine, davulun kick\'ine ve piyano / bas durumuna göre seçilir (piyano arpej çalarken gitar sadeleşir, piyano ya da bas varken üst teller çalınır). Aşağıdaki kalıp ve mod ayarları bu modda bilgi içindir; birini elle değiştirirsen uyum kapanır. Ton, FX, renk, konum ve drone yine geçerlidir.' : 'Uyum kapalı: aşağıdaki parti, tüm şarkıda olduğu gibi çalar.'}</div>`;
+  return grow('0 · Şarkıya uyum', r0) + grow('1 · Vuruş modu (sağ el)', r1) + grow('2 · Ritim kalıbı', r2) + grow('3 · Voicing (sol el)', r3) + grow('4 · Süsleme (sol el, adım bazlı)', r4) + grow('5 · Nota süresi ve kesme', r5) + grow('6 · Ton / FX', r6);
 }
 function renderGuitar() {
   const st = gState(), meter = S.proj.settings.meter;
@@ -14426,7 +15307,7 @@ function bsSelectChange(el) {
   if (k === 'sec') { BS.sec = v; renderBass(); return; }
   if (k === 'preset') bsDo((t) => { t.instrumentPreset = v; });
   else if (k === 'layerPreset') bsDo((t) => { t.layer = Object.assign({ octaveOffset: 0 }, t.layer, { preset: v }); });
-  else if (k === 'prof') bsDo((t, ctx) => { t.styleProfileId = v; if (t.styleMix && t.styleMix.profileB === v) t.styleMix = null; Bs.bassGenerateAll(t, ctx); }, 'Stil profili uygulandı; kilitsiz ölçüler yeniden üretildi.');
+  else if (k === 'prof') bsDo((t, ctx) => { t.styleProfileId = v; t.feelId = null; if (t.styleMix && t.styleMix.profileB === v) t.styleMix = null; Bs.bassGenerateAll(t, ctx); }, 'Stil profili uygulandı; kilitsiz ölçüler yeniden üretildi.');
   else if (k === 'profB') bsDo((t, ctx) => { t.styleMix = v ? { profileB: v, amount: (t.styleMix && t.styleMix.amount) || 0.5 } : null; Bs.bassGenerateAll(t, ctx); });
   else if (k === 'seed') bsDo((t, ctx) => { t.seed = (parseInt(el.value, 10) || 1) | 0; Bs.bassGenerateAll(t, ctx); }, 'Tohum değişti; kilitsiz ölçüler yeniden üretildi.');
   else if (k === 'rlo' || k === 'rhi') bsDo((t, ctx) => { const lo = k === 'rlo' ? +v : t.range.low, hi = k === 'rhi' ? +v : t.range.high; t.range = { low: Math.min(lo, hi - 12), high: Math.max(hi, lo + 12) }; Bs.bassGenerateAll(t, ctx); });

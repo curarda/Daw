@@ -29,11 +29,14 @@
   </div>
   <div class="group">
     <button id="btnDemo" class="accent" title="Ölçü + ton + akorlar + davul + bas tek tuşla; sonra çalar">✨ Demo yap</button>
+    <select id="inPackToolbar" aria-label="Tür paketi (Demo yap bunu uygular)" title="Tür paketi: Demo yap seçili paketi uygular (4a ile aynı seçim)"></select>
     <label class="chk" title="Açıkken Demo yap, paket uygulama ve ⟳ akorlara dokunmaz; kendi seçtiğin akorlar korunur."><input type="checkbox" id="inPreserveChordsToolbar"> 🔒 Akorları koru</label>
     <button id="btnTest" class="accent">Test melodisi üret</button>
     <button id="btnUndo" title="Geri al (Ctrl+Z)" disabled>↶</button><button id="btnRedo" title="Yinele (Ctrl+Shift+Z)" disabled>↷</button>
     <button id="btnNew">Yeni</button>
     <button id="btnOpen">Proje aç</button>
+    <button id="btnOpenChords" title="Yalnız akor şablonu aç (.txt ya da .mid): melodi, vokal, bas ve davul izleri okunmaz; yalnız akorlarla çalışırsın. Şarkı yüklüyse akorlar onun üstüne kilitli yerleşir.">Akor şablonu aç</button>
+    <input type="file" id="fileChords" accept=".txt,.mid,.midi,text/plain,audio/midi,audio/x-midi" hidden>
     <button id="btnOpenMidi" title="Daha önce MIDI olarak kaydettiğin çalışmayı (melodi, bölümler, akorlar, bas, davul) projeye çevirip devam et">MIDI aç</button>
     <button id="btnSave">Proje kaydet</button>
     <label class="chk" title="Orijinal kaydı proje dosyasına WAV olarak göm"><input type="checkbox" id="chkEmbed" checked> sesi göm</label>
@@ -462,7 +465,7 @@
       <label>Freesound API anahtarı <input id="inFreesoundKey" type="password" autocomplete="off"></label>
       <label>Gemini API anahtarı <input id="inGeminiKey" type="password" autocomplete="off"></label>
       <label>Gemini modeli <input id="inGeminiModel" type="text" list="geminiModels" autocomplete="off"></label>
-      <datalist id="geminiModels"><option value="gemini-2.5-flash"><option value="gemini-2.5-pro"></datalist>
+      <datalist id="geminiModels"><option value="gemini-3.6-flash"><option value="gemini-2.5-flash"><option value="gemini-2.5-pro"></datalist>
       <div class="grid2"><button id="btnSoundSave">Kaydet</button><button id="btnSoundClear">Anahtarları sil</button><button id="btnSoundProbe">Bağlantıyı dene</button></div>
       <button id="btnSoundSelect">Davul setini seç</button>
       <button id="btnSoundReroll">Sesleri yeniden seç</button>
